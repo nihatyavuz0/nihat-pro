@@ -379,6 +379,10 @@ function logSecurityEvent(severity, event, req, meta = {}) {
     console.warn('[NIHAT-PRO-SECURITY]', JSON.stringify(entry));
   }
 
+  if (isCloudKvConfigured()) {
+    kvPushLog(entry).catch(() => {});
+  }
+
   // Optional async webhook alert on high-severity events
   if (entry.alert && process.env.NIHAT_SECURITY_WEBHOOK_URL) {
     dispatchSecurityAlertWebhook(entry).catch(() => {});
@@ -406,8 +410,14 @@ async function dispatchSecurityAlertWebhook(entry) {
   }
 }
 
-function getRecentSecurityLogs(limit = 50) {
+async function getRecentSecurityLogs(limit = 50) {
   const cap = Math.max(1, Math.min(200, Number(limit) || 50));
+  if (isCloudKvConfigured()) {
+    const cloudLogs = await kvGetLogs(cap);
+    if (Array.isArray(cloudLogs) && cloudLogs.length > 0) {
+      return cloudLogs;
+    }
+  }
   const dataDir = getDataDir();
   if (dataDir) {
     const logPath = path.join(dataDir, 'security.log');
@@ -994,13 +1004,16 @@ function requireAuth(req, res, options = {}) {
 // ==========================================================
 const VAULT_PLATFORMS = {
   google_ads: {
-    secretFields: ['developerToken', 'accessToken'],
-    publicFields: ['customerId', 'managerId'],
+    secretFields: ['developerToken', 'accessToken', 'clientSecret', 'refreshToken'],
+    publicFields: ['customerId', 'managerId', 'clientId'],
     envMap: {
       customerId: 'GOOGLE_ADS_CUSTOMER_ID',
       managerId: 'GOOGLE_ADS_MANAGER_ID',
       developerToken: 'GOOGLE_ADS_DEV_TOKEN',
-      accessToken: 'GOOGLE_ADS_ACCESS_TOKEN'
+      accessToken: 'GOOGLE_ADS_ACCESS_TOKEN',
+      clientId: 'GOOGLE_ADS_CLIENT_ID',
+      clientSecret: 'GOOGLE_ADS_CLIENT_SECRET',
+      refreshToken: 'GOOGLE_ADS_REFRESH_TOKEN'
     }
   },
   google_merchant: {
