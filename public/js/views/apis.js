@@ -9,21 +9,25 @@ window.NihatViews.apis = function (root) {
       key: 'google_ads',
       name: 'Google Ads API',
       badge: 'Reklam',
-      desc: 'Kampanya performansı çekme, RSA başlık/açıklama denetimi ve onaylı otomatik güncelleme.',
+      desc: 'Kampanya performansı çekme, RSA başlık/açıklama denetimi ve onaylı otomatik güncelleme (API v26).',
       fields: [
         { id: 'customerId', label: 'Müşteri ID (10 Haneli)', placeholder: '123-456-7890', secret: false },
         { id: 'managerId', label: 'MCC Yönetici ID (Opsiyonel)', placeholder: '987-654-3210', secret: false },
-        { id: 'developerToken', label: 'Developer Token', placeholder: 'Sunucu kasasına kaydedilecek gizli anahtar', secret: true },
-        { id: 'accessToken', label: 'OAuth 2.0 Access Token', placeholder: 'Sunucu kasasına kaydedilecek gizli token', secret: true }
+        { id: 'developerToken', label: 'Developer Token', placeholder: 'Bulut kasasına kaydedilecek gizli anahtar', secret: true },
+        { id: 'accessToken', label: 'OAuth 2.0 Access Token', placeholder: 'Bulut kasasına kaydedilecek gizli token', secret: true },
+        { id: 'refreshToken', label: 'OAuth Refresh Token (Opsiyonel — Otomatik Yenileme)', placeholder: '1 saat dolmadan otomatik yenileme için', secret: true },
+        { id: 'clientId', label: 'OAuth Client ID (Opsiyonel — Otomatik Yenileme)', placeholder: 'xxxx.apps.googleusercontent.com', secret: false },
+        { id: 'clientSecret', label: 'OAuth Client Secret (Opsiyonel — Otomatik Yenileme)', placeholder: 'GOCSPX-...', secret: true }
       ],
       guide: [
         'Müşteri ID (10 haneli): Google Ads’e giriş yaptığınızda sağ üst köşede XXX-XXX-XXXX şeklinde yazar.',
-        'Developer Token (ÖNEMLİ): Ücretsiz bir Google Ads Yönetici Hesabı (MCC) açın → Yönetici (Admin) → API Merkezi bölümünden Developer Token alın.',
-        'OAuth Access Token: Google Cloud Console’da Google Ads API’yi etkinleştirip OAuth 2.0 yetkisiyle Access Token üretin.'
+        'Developer Token (ÖNEMLİ): Google Ads Yönetici Hesabı (MCC) → Yönetici (Admin) → API Merkezi bölümünden alınır.',
+        'OAuth Access Token / Refresh Token: Google OAuth Playground’da kendi Client ID/Secret bilgilerinizle "https://www.googleapis.com/auth/adwords" yetkisi verip Access Token ve kalıcı Refresh Token alın.'
       ],
       links: [
         { label: 'Google Ads Yönetici Hesabı (MCC) Aç', url: 'https://ads.google.com/home/tools/manager-accounts/' },
-        { label: 'Google Cloud — Ads API Etkinleştir', url: 'https://console.cloud.google.com/apis/library/googleads.googleapis.com' }
+        { label: 'Google OAuth 2.0 Playground', url: 'https://developers.google.com/oauthplayground/' },
+        { label: 'Google Cloud — OAuth İstemcileri', url: 'https://console.cloud.google.com/auth/clients' }
       ]
     },
     {

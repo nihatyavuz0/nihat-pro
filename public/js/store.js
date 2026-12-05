@@ -430,10 +430,20 @@ window.NihatStore = (function () {
         });
         if (res.ok) {
           const data = await res.json();
+          if (data && data.skippedStale && data.latestState && data.latestState.brand) {
+            state = mergeWithDefaults(data.latestState, activeOwner);
+            persistLocal();
+            notify();
+          }
+          if (data && data.persistedInCloud) {
+            cloudSyncEnabled = true;
+          }
           if (data && data.sealedEnvelope && activeOwner) {
             try { localStorage.setItem(envelopeKeyFor(activeOwner), data.sealedEnvelope); } catch {}
           }
-          lastSyncStatus = 'Sunucuya ve Tarayıcıya Kaydedildi';
+          lastSyncStatus = cloudSyncEnabled
+            ? 'Kalıcı Bulut Kasasına Senkronize Edildi'
+            : 'Sunucuya ve Tarayıcıya Kaydedildi';
         }
       } catch {
         lastSyncStatus = 'Tarayıcıya Kaydedildi (Yerel)';
@@ -449,6 +459,39 @@ window.NihatStore = (function () {
     const cTime = candidate && candidate.lastSavedAt ? Date.parse(candidate.lastSavedAt) : 0;
     const curTime = current && current.lastSavedAt ? Date.parse(current.lastSavedAt) : 0;
     return cTime > curTime;
+  }
+
+  async function syncFromServer(force = false) {
+    if (!serverOnline || !activeOwner) return false;
+    if (window.NihatAuth && !window.NihatAuth.isAuthenticated()) return false;
+    const now = Date.now();
+    if (!force && now - lastPullAt < 6000) return false;
+    lastPullAt = now;
+
+    try {
+      const fetcher = window.NihatAuth ? window.NihatAuth.secureFetch : fetch;
+      const headers = {};
+      const env = localStorage.getItem(envelopeKeyFor(activeOwner));
+      if (env) headers['X-State-Envelope'] = env;
+      const stRes = await fetcher('/api/state', { cache: 'no-store', headers });
+      if (!stRes.ok) return false;
+      const serverData = await stRes.json();
+      if (serverData && !serverData.empty && serverData.brand) {
+        const mergedServer = mergeWithDefaults(serverData, activeOwner);
+        if (isNewerState(mergedServer, state)) {
+          state = mergedServer;
+          persistLocal();
+          notify();
+          return true;
+        }
+      }
+    } catch {}
+    return false;
+  }
+
+  function onVisibilityOrFocus() {
+    if (document.visibilityState === 'hidden') return;
+    syncFromServer(false);
   }
 
   async function init() {
@@ -469,6 +512,11 @@ window.NihatStore = (function () {
       const res = await fetch('/api/health', { cache: 'no-store' });
       if (res.ok) {
         serverOnline = true;
+        try {
+          const healthData = await res.json();
+          cloudSyncEnabled = Boolean(healthData && healthData.cloudSync);
+        } catch {}
+
         const fetcher = window.NihatAuth ? window.NihatAuth.secureFetch : fetch;
         const headers = {};
         const env = localStorage.getItem(envelopeKeyFor(activeOwner));
@@ -486,18 +534,23 @@ window.NihatStore = (function () {
               state = localState;
               await syncServerSave();
             }
-            lastSyncStatus = 'Sunucuya ve Tarayıcıya Kaydedildi';
+            lastSyncStatus = cloudSyncEnabled
+              ? 'Kalıcı Bulut Kasasına Senkronize Edildi'
+              : 'Sunucuya ve Tarayıcıya Kaydedildi';
           } else {
             if (!state.revision) state.revision = 1;
             if (!state.lastSavedAt) state.lastSavedAt = new Date().toISOString();
             persistLocal();
             await syncServerSave();
-            lastSyncStatus = 'Sunucuya ve Tarayıcıya Kaydedildi';
+            lastSyncStatus = cloudSyncEnabled
+              ? 'Kalıcı Bulut Kasasına Senkronize Edildi'
+              : 'Sunucuya ve Tarayıcıya Kaydedildi';
           }
         }
       }
     } catch {
       serverOnline = false;
+      cloudSyncEnabled = false;
       lastSyncStatus = 'Tarayıcıya Kaydedildi (Yerel)';
     }
 
@@ -506,12 +559,30 @@ window.NihatStore = (function () {
     window.addEventListener('pagehide', flushBeforeExit);
     window.addEventListener('beforeunload', flushBeforeExit);
 
+    document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    window.removeEventListener('focus', onVisibilityOrFocus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    window.addEventListener('focus', onVisibilityOrFocus);
+
+    if (syncIntervalId) clearInterval(syncIntervalId);
+    if (serverOnline) {
+      syncIntervalId = setInterval(() => {
+        if (document.visibilityState !== 'hidden') {
+          syncFromServer(false);
+        }
+      }, 30000);
+    }
+
     notify();
     return serverOnline;
   }
 
   function resetMemory() {
     activeOwner = null;
+    if (syncIntervalId) {
+      clearInterval(syncIntervalId);
+      syncIntervalId = null;
+    }
     state = defaultState(null);
   }
 
@@ -537,6 +608,7 @@ window.NihatStore = (function () {
 
   function getState() { return state; }
   function isServerOnline() { return serverOnline; }
+  function isCloudSyncEnabled() { return cloudSyncEnabled; }
   function getSyncStatus() { return lastSyncStatus; }
 
   function update(mutator) {
@@ -723,6 +795,8 @@ window.NihatStore = (function () {
     resetMemory,
     getState,
     isServerOnline,
+    isCloudSyncEnabled,
+    syncFromServer,
     getSyncStatus,
     update,
     subscribe,
