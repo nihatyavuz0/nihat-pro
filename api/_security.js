@@ -1372,8 +1372,38 @@ function getUserStatePaths(username) {
   };
 }
 
-function readUserState(username, sealedHeaderEnvelope) {
+function getUserStateCloudKey(username) {
+  const userHash = crypto.createHash('sha256').update(String(username || '').toLowerCase()).digest('hex').slice(0, 24);
+  return `state:${userHash}`;
+}
+
+async function readUserState(username, sealedHeaderEnvelope) {
   const owner = String(username || '').toLowerCase();
+
+  // 1. Authoritative encrypted cloud store (cross-device sync across Vercel & local)
+  if (isCloudKvConfigured()) {
+    const cloudRec = await kvGetJson(getUserStateCloudKey(owner));
+    if (cloudRec && cloudRec.ciphertext) {
+      const dec = decryptAesGcm(cloudRec.ciphertext, `state-owner:${owner}`);
+      if (!dec) {
+        const err = new Error('Bulut durum kaydının sahiplik doğrulaması başarısız.');
+        err.statusCode = 403;
+        throw err;
+      }
+      const parsed = JSON.parse(dec);
+      if (parsed && parsed.brand) {
+        if (parsed.owner && String(parsed.owner).toLowerCase() !== owner) {
+          const err = new Error('Veri sahipliği doğrulaması başarısız.');
+          err.statusCode = 403;
+          throw err;
+        }
+        parsed.owner = owner;
+        return parsed;
+      }
+    }
+  }
+
+  // 2. Local disk fallback (and auto-seed cloud on first load if local state exists)
   const paths = getUserStatePaths(owner);
   if (paths) {
     let data = readJsonFileSafe(paths.stateFile, null);
@@ -1387,12 +1417,22 @@ function readUserState(username, sealedHeaderEnvelope) {
         throw err;
       }
       data.owner = owner;
+      if (isCloudKvConfigured()) {
+        const ciphertext = encryptAesGcm(JSON.stringify(data), `state-owner:${owner}`);
+        kvSetJson(getUserStateCloudKey(owner), {
+          version: 3,
+          owner,
+          revision: Number(data.revision) || 1,
+          updatedAt: data.lastSavedAt || new Date().toISOString(),
+          ciphertext
+        }).catch(() => {});
+      }
       return data;
     }
     return null;
   }
 
-  // Stateless cloud fallback: verify AES-256-GCM AAD bound strictly to this owner
+  // 3. Stateless fallback if neither cloud KV nor local disk is configured
   if (sealedHeaderEnvelope) {
     const dec = decryptAesGcm(sealedHeaderEnvelope, `state-owner:${owner}`);
     if (!dec) {
@@ -1406,21 +1446,57 @@ function readUserState(username, sealedHeaderEnvelope) {
   return null;
 }
 
-function writeUserState(username, validatedState) {
+async function writeUserState(username, validatedState) {
   const owner = String(username || '').toLowerCase();
   validatedState.owner = owner;
 
+  // Check existing authoritative state to prevent an older tab/device from overwriting newer cloud work
+  let existing = null;
+  if (isCloudKvConfigured()) {
+    try {
+      existing = await readUserState(owner, '');
+    } catch {
+      existing = null;
+    }
+  } else {
+    const paths = getUserStatePaths(owner);
+    if (paths) existing = readJsonFileSafe(paths.stateFile, null);
+  }
+
+  if (existing && existing.owner && existing.owner !== owner) {
+    const err = new Error('Sahiplik uyuşmazlığı engellendi.');
+    err.statusCode = 403;
+    throw err;
+  }
+  if (
+    existing &&
+    Number(existing.revision) > 0 &&
+    Number(validatedState.revision) > 0 &&
+    Number(validatedState.revision) < Number(existing.revision)
+  ) {
+    return {
+      skippedStale: true,
+      serverRevision: Number(existing.revision),
+      latestState: existing,
+      sealedEnvelope: null,
+      persistedInCloud: isCloudKvConfigured()
+    };
+  }
+
+  const ciphertext = encryptAesGcm(JSON.stringify(validatedState), `state-owner:${owner}`);
+  let persistedInCloud = false;
+  if (isCloudKvConfigured()) {
+    persistedInCloud = await kvSetJson(getUserStateCloudKey(owner), {
+      version: 3,
+      owner,
+      revision: Number(validatedState.revision) || 1,
+      updatedAt: validatedState.lastSavedAt,
+      ciphertext
+    });
+  }
+
   const paths = getUserStatePaths(owner);
   if (paths) {
-    const existing = readJsonFileSafe(paths.stateFile, null);
-    if (existing && existing.owner && existing.owner !== owner) {
-      const err = new Error('Sahiplik uyuşmazlığı engellendi.');
-      err.statusCode = 403;
-      throw err;
-    }
-    if (existing && Number(existing.revision) > 0 && Number(validatedState.revision) > 0 && Number(validatedState.revision) < Number(existing.revision)) {
-      return { skippedStale: true, serverRevision: Number(existing.revision), sealedEnvelope: null };
-    }
     if (fs.existsSync(paths.stateFile)) {
       try { fs.copyFileSync(paths.stateFile, paths.backupFile); } catch {}
     }
@@ -1429,11 +1505,14 @@ function writeUserState(username, validatedState) {
       const day = new Date().toISOString().slice(0, 10);
       writeJsonAtomic(path.join(paths.backupsDir, `state_${day}.json`), validatedState);
     } catch {}
-    return { skippedStale: false, serverRevision: validatedState.revision, sealedEnvelope: null };
   }
 
-  const sealedEnvelope = encryptAesGcm(JSON.stringify(validatedState), `state-owner:${owner}`);
-  return { skippedStale: false, serverRevision: validatedState.revision, sealedEnvelope };
+  return {
+    skippedStale: false,
+    serverRevision: validatedState.revision,
+    sealedEnvelope: persistedInCloud || Boolean(paths) ? null : ciphertext,
+    persistedInCloud
+  };
 }
 
 // ==========================================================
@@ -1545,6 +1624,7 @@ async function assertSafeExternalUrl(rawUrl, reqForLog = null) {
 
 module.exports = {
   IS_PRODUCTION_CLOUD,
+  isCloudKvConfigured,
   CSP_POLICY,
   VAULT_PLATFORMS,
   redactSensitiveText,
