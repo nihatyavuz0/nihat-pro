@@ -132,6 +132,7 @@ window.NihatViews.apis = function (root) {
   function render() {
     const s = window.NihatStore.getState();
     const serverUp = window.NihatStore.isServerOnline();
+    const cloudSync = window.NihatStore.isCloudSyncEnabled && window.NihatStore.isCloudSyncEnabled();
     const isAdmin = window.NihatAuth && window.NihatAuth.isAdmin();
 
     root.innerHTML = `
@@ -139,11 +140,11 @@ window.NihatViews.apis = function (root) {
         <section class="card">
           <div class="row-between">
             <div>
-              <h2 class="card-title">API Bağlantı Merkezi ve Şifreli Sunucu Kasası</h2>
-              <p class="card-subtitle">Gizli API anahtarlarınız tarayıcıya (localStorage veya HTML) asla kaydedilmez; yalnızca sunucuda AES-256-GCM şifreli kasada veya ortam değişkenlerinde tutulur.</p>
+              <h2 class="card-title">API Bağlantı Merkezi ve Kalıcı Bulut Kasası</h2>
+              <p class="card-subtitle">Tüm API anahtarlarınız ve panel işlemleriniz AES-256-GCM ile şifrelenerek kalıcı bulut kasasında saklanır; ertesi gün veya başka cihazdan girdiğinizde her şey otomatik senkronize olur.</p>
             </div>
             <span class="badge ${serverUp ? 'badge-success' : 'badge-warn'}">
-              ${serverUp ? '✓ AES-256-GCM Sunucu Kasası Aktif' : 'Sunucu Bağlantısı Bekleniyor'}
+              ${cloudSync ? '✓ Bulut Senkron & AES-256-GCM Kasa Aktif' : (serverUp ? '✓ AES-256-GCM Sunucu Kasası Aktif' : 'Sunucu Bağlantısı Bekleniyor')}
             </span>
           </div>
         </section>
