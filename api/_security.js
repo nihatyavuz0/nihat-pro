@@ -1089,7 +1089,19 @@ function decryptAesGcm(sealedStr, aadStr) {
   }
 }
 
-function readServerVaultRaw() {
+async function readServerVaultRaw() {
+  // 1. Authoritative encrypted cloud store (Upstash Redis)
+  if (isCloudKvConfigured()) {
+    const cloudRaw = await kvGetJson('vault');
+    if (cloudRaw && cloudRaw.ciphertext) {
+      const dec = decryptAesGcm(cloudRaw.ciphertext, 'nihat-pro-api-vault-v3');
+      if (dec) {
+        try { return JSON.parse(dec) || {}; } catch {}
+      }
+    }
+  }
+
+  // 2. Local disk fallback (and auto-seed cloud on first run if local vault exists)
   const dataDir = getDataDir();
   if (!dataDir) return {};
   const vaultPath = path.join(dataDir, 'api-vault.json');
@@ -1097,42 +1109,67 @@ function readServerVaultRaw() {
   if (!raw || !raw.ciphertext) return {};
   const dec = decryptAesGcm(raw.ciphertext, 'nihat-pro-api-vault-v3');
   if (!dec) return {};
-  try { return JSON.parse(dec) || {}; } catch { return {}; }
+  try {
+    const parsed = JSON.parse(dec) || {};
+    if (isCloudKvConfigured() && Object.keys(parsed).length > 0) {
+      kvSetJson('vault', raw).catch(() => {});
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
 }
 
-function writeServerVaultRaw(vaultObj) {
-  const dataDir = getDataDir();
-  if (!dataDir) return false;
+async function writeServerVaultRaw(vaultObj) {
   const ciphertext = encryptAesGcm(JSON.stringify(vaultObj || {}), 'nihat-pro-api-vault-v3');
-  return writeJsonAtomic(path.join(dataDir, 'api-vault.json'), {
+  const envelope = {
     version: 3,
     updatedAt: new Date().toISOString(),
     ciphertext
-  });
+  };
+
+  let persistedCloud = false;
+  if (isCloudKvConfigured()) {
+    persistedCloud = await kvSetJson('vault', envelope);
+  }
+
+  let persistedDisk = false;
+  const dataDir = getDataDir();
+  if (dataDir) {
+    persistedDisk = writeJsonAtomic(path.join(dataDir, 'api-vault.json'), envelope);
+  }
+
+  return { persistedCloud, persistedDisk, ok: persistedCloud || persistedDisk };
 }
 
-function getServerPlatformCredentials(platform) {
+async function getServerPlatformCredentials(platform, preloadedVault = null) {
   const spec = VAULT_PLATFORMS[platform];
   if (!spec) return {};
-  const vault = readServerVaultRaw();
+  const vault = preloadedVault || (await readServerVaultRaw());
   const saved = (vault && vault[platform]) || {};
   const out = {};
 
   for (const field of [...spec.publicFields, ...spec.secretFields]) {
     const envName = spec.envMap[field];
     const envVal = envName ? String(process.env[envName] || '').trim() : '';
-    out[field] = envVal || String(saved[field] || '').trim();
+    const savedVal = String(saved[field] || '').trim();
+    // Saved encrypted vault value takes precedence over static env default so UI updates apply immediately
+    out[field] = savedVal || envVal;
   }
   return out;
 }
 
-function saveServerPlatformCredentials(platform, incomingCfg) {
+async function saveServerPlatformCredentials(platform, incomingCfg) {
   const spec = VAULT_PLATFORMS[platform];
   if (!spec) throw new Error('Geçersiz platform.');
-  if (IS_PRODUCTION_CLOUD) {
-    return { persistedOnDisk: false, cloudEnvRequired: true };
+
+  const hasCloud = isCloudKvConfigured();
+  const hasDisk = Boolean(getDataDir());
+  if (!hasCloud && !hasDisk) {
+    return { persistedOnDisk: false, persistedInCloud: false, cloudEnvRequired: true };
   }
-  const vault = readServerVaultRaw();
+
+  const vault = await readServerVaultRaw();
   const prev = vault[platform] || {};
   const next = Object.assign({}, prev);
 
@@ -1143,23 +1180,36 @@ function saveServerPlatformCredentials(platform, incomingCfg) {
   }
   for (const field of spec.secretFields) {
     const val = String(incomingCfg[field] || '').trim();
-    if (val && !val.startsWith('••••')) {
-      next[field] = val.slice(0, 512);
+    if (val && !val.startsWith('••••') && val !== '__CLEAR__') {
+      next[field] = val.slice(0, 1024);
     } else if (incomingCfg[field] === '__CLEAR__') {
       next[field] = '';
     }
   }
 
   vault[platform] = next;
-  writeServerVaultRaw(vault);
-  return { persistedOnDisk: true, cloudEnvRequired: false };
+  const written = await writeServerVaultRaw(vault);
+  return {
+    persistedOnDisk: written.persistedDisk,
+    persistedInCloud: written.persistedCloud,
+    cloudEnvRequired: !written.ok
+  };
 }
 
-function getVaultPublicSummary() {
+async function getVaultPublicSummary() {
+  const vault = await readServerVaultRaw();
   const summary = {};
   for (const [platform, spec] of Object.entries(VAULT_PLATFORMS)) {
-    const creds = getServerPlatformCredentials(platform);
-    const hasAllSecrets = spec.secretFields.every(f => Boolean(creds[f]));
+    const creds = await getServerPlatformCredentials(platform, vault);
+    let configured = false;
+    if (platform === 'google_ads') {
+      configured = Boolean(
+        creds.developerToken &&
+        (creds.accessToken || (creds.clientId && creds.clientSecret && creds.refreshToken))
+      );
+    } else {
+      configured = spec.secretFields.every(f => Boolean(creds[f]));
+    }
     const publicConfig = {};
     for (const f of spec.publicFields) {
       publicConfig[f] = creds[f] || '';
@@ -1169,7 +1219,7 @@ function getVaultPublicSummary() {
       secretStatus[f] = Boolean(creds[f]); // Only boolean indicator — never leak characters of keys
     }
     summary[platform] = {
-      configured: hasAllSecrets,
+      configured,
       publicConfig,
       secretStatus
     };
