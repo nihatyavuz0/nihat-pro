@@ -1,8 +1,11 @@
 window.NihatStore = (function () {
   const STORAGE_PREFIX = 'nihat_pro_state_v3_';
   const ENVELOPE_PREFIX = 'nihat_pro_env_v3_';
-  const SECRET_FIELD_NAMES = new Set(['apiKey', 'accessToken', 'developerToken']);
+  const SECRET_FIELD_NAMES = new Set(['apiKey', 'accessToken', 'developerToken', 'clientSecret', 'refreshToken']);
   let serverOnline = false;
+  let cloudSyncEnabled = false;
+  let syncIntervalId = null;
+  let lastPullAt = 0;
   let listeners = [];
   let activeOwner = null;
 
@@ -276,7 +279,7 @@ window.NihatStore = (function () {
           connected: false,
           statusText: 'Bağlı Değil',
           lastTested: null,
-          config: { customerId: '', managerId: '' }
+          config: { customerId: '', managerId: '', clientId: '' }
         },
         google_merchant: {
           connected: false,

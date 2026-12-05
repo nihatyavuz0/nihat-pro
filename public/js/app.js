@@ -229,7 +229,9 @@ window.NihatApp = (function () {
     const serverPill = document.getElementById('server-status-pill');
     if (serverPill) {
       if (window.NihatStore.isServerOnline()) {
-        serverPill.textContent = 'Canlı · Güvenli Kayıt';
+        serverPill.textContent = window.NihatStore.isCloudSyncEnabled && window.NihatStore.isCloudSyncEnabled()
+          ? 'Canlı · Bulut Senkron'
+          : 'Canlı · Güvenli Kayıt';
         serverPill.classList.add('live');
       } else {
         serverPill.textContent = 'Sunucu bekleniyor';
