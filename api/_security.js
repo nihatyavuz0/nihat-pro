@@ -113,6 +113,79 @@ function writeJsonAtomic(filePath, data) {
   }
 }
 
+// ==========================================================
+// CLOUD PERSISTENT KV ADAPTER (Upstash Redis REST — zero deps)
+// Isolated namespace "nihat-pro:v3:*" + AES-256-GCM at rest
+// ==========================================================
+const CLOUD_KV_PREFIX = 'nihat-pro:v3:';
+
+function getCloudKvConfig() {
+  const url = String(process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
+  const token = String(process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  if (!url || !token || !/^https:\/\//i.test(url)) return null;
+  return { url, token };
+}
+
+function isCloudKvConfigured() {
+  return Boolean(getCloudKvConfig());
+}
+
+async function kvCommand(args) {
+  const cfg = getCloudKvConfig();
+  if (!cfg) return { ok: false, result: null };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  try {
+    const resp = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json; charset=utf-8'
+      },
+      body: JSON.stringify(args),
+      signal: controller.signal
+    });
+    if (!resp.ok) return { ok: false, result: null };
+    const data = await resp.json();
+    return { ok: true, result: data ? data.result : null };
+  } catch {
+    return { ok: false, result: null };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function kvGetJson(key) {
+  const r = await kvCommand(['GET', CLOUD_KV_PREFIX + key]);
+  if (!r.ok || !r.result) return null;
+  try {
+    return typeof r.result === 'string' ? JSON.parse(r.result) : r.result;
+  } catch {
+    return null;
+  }
+}
+
+async function kvSetJson(key, value) {
+  const r = await kvCommand(['SET', CLOUD_KV_PREFIX + key, JSON.stringify(value)]);
+  return r.ok;
+}
+
+async function kvPushLog(entry) {
+  if (!isCloudKvConfigured()) return;
+  const serialized = JSON.stringify(entry);
+  await kvCommand(['LPUSH', CLOUD_KV_PREFIX + 'seclogs', serialized]);
+  await kvCommand(['LTRIM', CLOUD_KV_PREFIX + 'seclogs', '0', '199']);
+}
+
+async function kvGetLogs(limit = 50) {
+  const cap = Math.max(1, Math.min(200, Number(limit) || 50));
+  const r = await kvCommand(['LRANGE', CLOUD_KV_PREFIX + 'seclogs', '0', String(cap - 1)]);
+  if (!r.ok || !Array.isArray(r.result)) return null;
+  return r.result.map(item => {
+    try { return typeof item === 'string' ? JSON.parse(item) : item; } catch { return null; }
+  }).filter(Boolean);
+}
+
 function getLocalSecurityConfig() {
   const dataDir = getDataDir();
   if (!dataDir) return null;
