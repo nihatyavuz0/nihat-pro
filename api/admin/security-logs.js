@@ -1,6 +1,6 @@
 const sec = require('../_security');
 
-module.exports = (req, res) => {
+module.exports = async (req, res) => {
   if (sec.handlePreflight(req, res)) return;
 
   // Strictly enforce admin role on every request
@@ -15,7 +15,7 @@ module.exports = (req, res) => {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  const logs = sec.getRecentSecurityLogs(60);
+  const logs = await sec.getRecentSecurityLogs(60);
   const alertCount = logs.filter(l => l.alert).length;
 
   return res.status(200).json({

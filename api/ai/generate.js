@@ -23,8 +23,8 @@ module.exports = async (req, res) => {
     }
 
     // Never accept API keys from client request body; resolve exclusively from server vault / server env!
-    const geminiCreds = sec.getServerPlatformCredentials('gemini');
-    const openaiCreds = sec.getServerPlatformCredentials('openai');
+    const geminiCreds = await sec.getServerPlatformCredentials('gemini');
+    const openaiCreds = await sec.getServerPlatformCredentials('openai');
 
     if (!provider) {
       if (geminiCreds.apiKey) provider = 'gemini';

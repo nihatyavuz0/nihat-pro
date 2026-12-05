@@ -1,6 +1,6 @@
 const sec = require('./_security');
 
-module.exports = (req, res) => {
+module.exports = async (req, res) => {
   if (sec.handlePreflight(req, res)) return;
 
   const session = sec.requireAuth(req, res, { bucket: 'state', rateLimit: { max: 60, windowMs: 60000 } });
@@ -28,14 +28,15 @@ module.exports = (req, res) => {
   if (req.method === 'GET') {
     try {
       const sealedHeader = String(req.headers['x-state-envelope'] || '');
-      const loaded = sec.readUserState(session.user, sealedHeader);
+      const loaded = await sec.readUserState(session.user, sealedHeader);
       if (loaded) {
         return res.status(200).json(loaded);
       }
       return res.status(200).json({
         ok: true,
         empty: true,
-        owner: session.user
+        owner: session.user,
+        cloudSync: sec.isCloudKvConfigured()
       });
     } catch (err) {
       if (err && err.statusCode === 403) {
@@ -50,13 +51,15 @@ module.exports = (req, res) => {
     try {
       const incoming = sec.parseSafeBody(req, 262144); // Strict 256 KB limit
       const cleanState = sec.validateAndNormalizeState(incoming, session.user);
-      const saved = sec.writeUserState(session.user, cleanState);
+      const saved = await sec.writeUserState(session.user, cleanState);
       return res.status(200).json({
         ok: true,
         owner: session.user,
         savedAt: cleanState.lastSavedAt,
         skippedStale: saved.skippedStale,
         serverRevision: saved.serverRevision,
+        persistedInCloud: Boolean(saved.persistedInCloud),
+        latestState: saved.skippedStale ? saved.latestState : undefined,
         sealedEnvelope: saved.sealedEnvelope || undefined
       });
     } catch (err) {

@@ -11,6 +11,7 @@ module.exports = (req, res) => {
     ok: true,
     app: 'NİHAT PRO',
     mode: sec.IS_PRODUCTION_CLOUD ? 'vercel-cloud' : 'live-server',
+    cloudSync: sec.isCloudKvConfigured(),
     security: 'hardened-v3',
     time: new Date().toISOString()
   });

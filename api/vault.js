@@ -1,6 +1,6 @@
 const sec = require('./_security');
 
-module.exports = (req, res) => {
+module.exports = async (req, res) => {
   if (sec.handlePreflight(req, res)) return;
 
   // Admin-only endpoint: role checked on server on every request!
@@ -12,10 +12,12 @@ module.exports = (req, res) => {
   if (!session) return;
 
   if (req.method === 'GET') {
+    const providers = await sec.getVaultPublicSummary();
     return res.status(200).json({
       ok: true,
       cloudMode: sec.IS_PRODUCTION_CLOUD,
-      providers: sec.getVaultPublicSummary()
+      cloudSync: sec.isCloudKvConfigured(),
+      providers
     });
   }
 
@@ -28,20 +30,25 @@ module.exports = (req, res) => {
         return res.status(400).json({ ok: false, error: 'Geçersiz API platformu.' });
       }
 
-      const result = sec.saveServerPlatformCredentials(platform, config);
+      const result = await sec.saveServerPlatformCredentials(platform, config);
       sec.logSecurityEvent('INFO', 'VAULT_CREDENTIALS_UPDATED', req, {
         user: session.user,
         detail: `Platform güncellendi: ${platform}`
       });
 
+      const providers = await sec.getVaultPublicSummary();
       return res.status(200).json({
         ok: true,
         persistedOnDisk: result.persistedOnDisk,
+        persistedInCloud: Boolean(result.persistedInCloud),
+        cloudSync: sec.isCloudKvConfigured(),
         cloudEnvRequired: result.cloudEnvRequired,
-        providers: sec.getVaultPublicSummary(),
-        message: result.cloudEnvRequired
-          ? 'Bulut ortamında kalıcı API anahtarları Vercel Ortam Değişkenleri üzerinden tanımlanmalıdır.'
-          : 'API bilgileri AES-256-GCM ile şifrelenerek yalnızca sunucu kasasına kaydedildi.'
+        providers,
+        message: result.persistedInCloud
+          ? 'API bilgileri AES-256-GCM ile şifrelenerek kalıcı bulut kasasına kaydedildi (tüm cihazlarınızla senkron).'
+          : result.cloudEnvRequired
+            ? 'Bulut ortamında kalıcı API anahtarları için bulut depolama bağlantısı gereklidir.'
+            : 'API bilgileri AES-256-GCM ile şifrelenerek yalnızca sunucu kasasına kaydedildi.'
       });
     } catch (err) {
       const code = (err && err.statusCode) || 400;
