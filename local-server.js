@@ -15,7 +15,7 @@ const API_ROUTES = {
   '/api/vault': require('./api/vault'),
   '/api/analyze': require('./api/analyze'),
   '/api/test-connection': require('./api/test-connection'),
-  '/api/google-ads-bridge': require('./api/google-ads-bridge'),
+  '/api/google-ads-bridge': require('./api/_google-ads-bridge'),
   '/api/ai/generate': require('./api/ai/generate'),
   '/api/auth/login': require('./api/auth/login'),
   '/api/auth/logout': require('./api/auth/logout'),

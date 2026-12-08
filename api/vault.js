@@ -1,7 +1,15 @@
 const sec = require('./_security');
+const googleAdsBridge = require('./_google-ads-bridge');
 
 module.exports = async (req, res) => {
   if (sec.handlePreflight(req, res)) return;
+
+  // Delegate Google Ads Scripts Bridge requests cleanly without exceeding Vercel Hobby's 12-function limit
+  const hasBridgeHeader = Boolean(req.headers && req.headers['x-bridge-token']);
+  const reqUrl = String(req.url || '');
+  if (hasBridgeHeader || reqUrl.includes('bridge=google_ads')) {
+    return googleAdsBridge(req, res);
+  }
 
   // Admin-only endpoint: role checked on server on every request!
   const session = sec.requireAuth(req, res, {

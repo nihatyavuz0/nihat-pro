@@ -1,6 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/api/google-ads-bridge", "destination": "/api/vault?bridge=google_ads" }
+  ],
   "functions": {
     "api/**/*.js": {
       "maxDuration": 30
