@@ -214,14 +214,38 @@ window.NihatViews.apis = function (root) {
             ${API_DEFS.map(def => {
               const apiState = s.apis[def.key] || { connected: false, statusText: 'Bağlı Değil', config: {} };
               const vInfo = vaultSummary[def.key] || { configured: false, publicConfig: {}, secretStatus: {} };
+              const isBridgeSynced = def.hasScriptBridge && Boolean(bridgeStatus.lastSyncAt);
+              const isConnectedOrSaved = apiState.connected || vInfo.configured || isBridgeSynced;
+
+              const renderField = f => {
+                const hasSecretOnServer = f.secret && vInfo.secretStatus && vInfo.secretStatus[f.id];
+                const pubVal = !f.secret ? ((vInfo.publicConfig && vInfo.publicConfig[f.id]) || (apiState.config && apiState.config[f.id]) || '') : '';
+                const placeholderText = hasSecretOnServer ? '•••••••••••• (Bulut kasasında şifreli kayıtlı)' : f.placeholder;
+                return `
+                  <div class="field">
+                    <label>${esc(f.label)}</label>
+                    <input
+                      class="input api-field-input"
+                      type="${f.secret ? 'password' : 'text'}"
+                      autocomplete="off"
+                      data-api="${esc(def.key)}"
+                      data-field="${esc(f.id)}"
+                      data-secret="${f.secret ? '1' : '0'}"
+                      placeholder="${esc(placeholderText)}"
+                      value="${esc(pubVal)}"
+                    />
+                  </div>
+                `;
+              };
+
               return `
                 <article class="card stack-sm" data-api-card="${esc(def.key)}">
                   <div class="row-between">
                     <div>
                       <div class="row gap-6 mb-4">
                         <span class="badge badge-info">${esc(def.badge)}</span>
-                        <span class="badge ${(apiState.connected || vInfo.configured) ? 'badge-success' : 'badge-neutral'}">
-                          ${apiState.connected ? '✓ Bağlı & Doğrulandı' : (vInfo.configured ? '✓ Kasada Kayıtlı' : esc(apiState.statusText || 'Bağlı Değil'))}
+                        <span class="badge ${isConnectedOrSaved ? 'badge-success' : 'badge-neutral'}">
+                          ${isBridgeSynced ? `✓ Script Köprüsü (${Number(bridgeStatus.lastCampaignCount) || 0} kampanya)` : (apiState.connected ? '✓ Bağlı & Doğrulandı' : (vInfo.configured ? '✓ Kasada Kayıtlı' : esc(apiState.statusText || 'Bağlı Değil')))}
                         </span>
                       </div>
                       <h3 class="card-title">${esc(def.name)}</h3>
@@ -231,32 +255,52 @@ window.NihatViews.apis = function (root) {
 
                   <p class="m-0 fs-13 text-sec">${esc(def.desc)}</p>
 
+                  ${def.quickLink ? `
+                    <div class="row gap-8">
+                      <a href="${esc(def.quickLink.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-soft-primary btn-sm no-underline">${esc(def.quickLink.label)}</a>
+                    </div>
+                  ` : ''}
+
+                  ${def.hasScriptBridge ? `
+                    <div class="bridge-banner ${bridgeStatus.active ? 'active' : ''} stack-sm">
+                      <div class="row-between">
+                        <strong class="fs-13 ${bridgeStatus.active ? 'text-emerald' : 'text-primary'}">
+                          ${bridgeStatus.active ? '✓ OAuth’suz Google Ads Script Köprüsü Aktif' : '⚡ OAuth’suz Hızlı Bağlantı — Script Köprüsü (Önerilen)'}
+                        </strong>
+                        ${bridgeStatus.lastSyncAt ? `<span class="badge badge-success">Canlı</span>` : ''}
+                      </div>
+                      <div class="fs-12 text-sec">
+                        ${bridgeStatus.lastSyncAt
+                          ? `Son senkron: <strong>${esc(new Date(bridgeStatus.lastSyncAt).toLocaleString('tr-TR'))}</strong> · ${Number(bridgeStatus.lastCampaignCount) || 0} kampanya (${esc(bridgeStatus.accountName || bridgeStatus.customerId || 'Google Ads')})`
+                          : 'Google Cloud, OAuth, geçiş anahtarı veya Developer Token onayı beklemeden gerçek kampanyalarınızı doğrudan çekin.'}
+                      </div>
+                      <div class="row gap-8">
+                        <button type="button" class="btn btn-primary btn-sm" id="gads-bridge-gen-btn">
+                          ${bridgeStatus.active ? 'Script Kodunu Yenile' : 'Script Kodu Üret (OAuth Gerekmez)'}
+                        </button>
+                        ${bridgeStatus.active ? `
+                          <button type="button" class="btn btn-secondary btn-sm" id="gads-bridge-refresh-btn">Durumu Yenile</button>
+                          <button type="button" class="btn btn-soft-rose btn-sm" id="gads-bridge-revoke-btn">İptal Et</button>
+                        ` : ''}
+                      </div>
+                    </div>
+                  ` : ''}
+
                   <div class="stack-sm mt-4">
-                    ${def.fields.map(f => {
-                      const hasSecretOnServer = f.secret && vInfo.secretStatus && vInfo.secretStatus[f.id];
-                      const pubVal = !f.secret ? ((vInfo.publicConfig && vInfo.publicConfig[f.id]) || (apiState.config && apiState.config[f.id]) || '') : '';
-                      const placeholderText = hasSecretOnServer ? '•••••••••••• (Sunucu kasasında şifreli kayıtlı)' : f.placeholder;
-                      return `
-                        <div class="field">
-                          <label>${esc(f.label)}</label>
-                          <input
-                            class="input api-field-input"
-                            type="${f.secret ? 'password' : 'text'}"
-                            autocomplete="off"
-                            data-api="${esc(def.key)}"
-                            data-field="${esc(f.id)}"
-                            data-secret="${f.secret ? '1' : '0'}"
-                            placeholder="${esc(placeholderText)}"
-                            value="${esc(pubVal)}"
-                          />
+                    ${def.fields.map(renderField).join('')}
+                    ${def.advancedFields && def.advancedFields.length ? `
+                      <details class="details-panel mt-4">
+                        <summary>Gelişmiş: Klasik Google Ads OAuth 2.0 Ayarları (Opsiyonel)</summary>
+                        <div class="stack-sm mt-8">
+                          ${def.advancedFields.map(renderField).join('')}
                         </div>
-                      `;
-                    }).join('')}
+                      </details>
+                    ` : ''}
                   </div>
 
                   <div class="row-between mt-8">
                     <span class="fs-11-5 text-muted">
-                      ${apiState.lastTested ? `Son test: ${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}` : 'Sunucu kasasıyla korunuyor'}
+                      ${apiState.lastTested ? `Son işlem: ${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}` : 'Bulut kasasıyla korunuyor'}
                     </span>
                     <div class="row">
                       <button type="button" class="btn btn-secondary btn-sm api-save-btn" data-key="${esc(def.key)}">Kasaya Kaydet</button>
