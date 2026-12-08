@@ -186,6 +186,43 @@ async function kvGetLogs(limit = 50) {
   }).filter(Boolean);
 }
 
+async function readEncryptedCloudRecord(key, aad) {
+  const safeKey = String(key || '').replace(/[^a-zA-Z0-9:_-]/g, '_');
+  if (isCloudKvConfigured()) {
+    const cloudRaw = await kvGetJson(safeKey);
+    if (cloudRaw && cloudRaw.ciphertext) {
+      const dec = decryptAesGcm(cloudRaw.ciphertext, aad);
+      if (dec) {
+        try { return JSON.parse(dec); } catch {}
+      }
+    }
+  }
+  const dataDir = getDataDir();
+  if (!dataDir) return null;
+  const filePath = path.join(dataDir, `rec_${safeKey.replace(/:/g, '_')}.json`);
+  const raw = readJsonFileSafe(filePath, null);
+  if (!raw || !raw.ciphertext) return null;
+  const dec = decryptAesGcm(raw.ciphertext, aad);
+  if (!dec) return null;
+  try { return JSON.parse(dec); } catch { return null; }
+}
+
+async function writeEncryptedCloudRecord(key, aad, obj) {
+  const safeKey = String(key || '').replace(/[^a-zA-Z0-9:_-]/g, '_');
+  const ciphertext = encryptAesGcm(JSON.stringify(obj || {}), aad);
+  const envelope = { version: 3, updatedAt: new Date().toISOString(), ciphertext };
+  let persistedCloud = false;
+  if (isCloudKvConfigured()) {
+    persistedCloud = await kvSetJson(safeKey, envelope);
+  }
+  let persistedDisk = false;
+  const dataDir = getDataDir();
+  if (dataDir) {
+    persistedDisk = writeJsonAtomic(path.join(dataDir, `rec_${safeKey.replace(/:/g, '_')}.json`), envelope);
+  }
+  return { ok: persistedCloud || persistedDisk, persistedCloud, persistedDisk };
+}
+
 function getLocalSecurityConfig() {
   const dataDir = getDataDir();
   if (!dataDir) return null;
@@ -1655,5 +1692,8 @@ module.exports = {
   validateAndNormalizeState,
   readUserState,
   writeUserState,
+  readEncryptedCloudRecord,
+  writeEncryptedCloudRecord,
+  timingSafeEqualStr,
   assertSafeExternalUrl
 };
