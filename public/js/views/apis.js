@@ -3,31 +3,53 @@ window.NihatViews = window.NihatViews || {};
 window.NihatViews.apis = function (root) {
   const esc = window.NihatApp.esc;
   let vaultSummary = {};
+  let bridgeStatus = { active: false, lastSyncAt: null, lastCampaignCount: 0, accountName: '', customerId: '' };
 
   const API_DEFS = [
     {
       key: 'google_ads',
       name: 'Google Ads API',
       badge: 'Reklam',
-      desc: 'Kampanya performansı çekme, RSA başlık/açıklama denetimi ve onaylı otomatik güncelleme (API v26).',
+      hasScriptBridge: true,
+      desc: 'Kampanya performansı çekme, RSA başlık/açıklama denetimi ve canlı hata yakalama. OAuth/geçiş anahtarına takılmadan Script Köprüsü ile 60 saniyede bağlanabilirsiniz.',
       fields: [
-        { id: 'customerId', label: 'Müşteri ID (10 Haneli)', placeholder: '123-456-7890', secret: false },
-        { id: 'managerId', label: 'MCC Yönetici ID (Opsiyonel)', placeholder: '987-654-3210', secret: false },
-        { id: 'developerToken', label: 'Developer Token', placeholder: 'Bulut kasasına kaydedilecek gizli anahtar', secret: true },
+        { id: 'customerId', label: 'Müşteri ID (10 Haneli)', placeholder: '670-835-0197', secret: false },
+        { id: 'managerId', label: 'MCC Yönetici ID (Opsiyonel)', placeholder: '303-278-0562', secret: false }
+      ],
+      advancedFields: [
+        { id: 'developerToken', label: 'Developer Token (Opsiyonel OAuth Yöntemi)', placeholder: 'Bulut kasasına kaydedilecek gizli anahtar', secret: true },
         { id: 'accessToken', label: 'OAuth 2.0 Access Token', placeholder: 'Bulut kasasına kaydedilecek gizli token', secret: true },
-        { id: 'refreshToken', label: 'OAuth Refresh Token (Opsiyonel — Otomatik Yenileme)', placeholder: '1 saat dolmadan otomatik yenileme için', secret: true },
-        { id: 'clientId', label: 'OAuth Client ID (Opsiyonel — Otomatik Yenileme)', placeholder: 'xxxx.apps.googleusercontent.com', secret: false },
-        { id: 'clientSecret', label: 'OAuth Client Secret (Opsiyonel — Otomatik Yenileme)', placeholder: 'GOCSPX-...', secret: true }
+        { id: 'refreshToken', label: 'OAuth Refresh Token (Otomatik Yenileme)', placeholder: '1 saat dolmadan otomatik yenileme için', secret: true },
+        { id: 'clientId', label: 'OAuth Client ID', placeholder: 'xxxx.apps.googleusercontent.com', secret: false },
+        { id: 'clientSecret', label: 'OAuth Client Secret', placeholder: 'GOCSPX-...', secret: true }
       ],
       guide: [
-        'Müşteri ID (10 haneli): Google Ads’e giriş yaptığınızda sağ üst köşede XXX-XXX-XXXX şeklinde yazar.',
-        'Developer Token (ÖNEMLİ): Google Ads Yönetici Hesabı (MCC) → Yönetici (Admin) → API Merkezi bölümünden alınır.',
-        'OAuth Access Token / Refresh Token: Google OAuth Playground’da kendi Client ID/Secret bilgilerinizle "https://www.googleapis.com/auth/adwords" yetkisi verip Access Token ve kalıcı Refresh Token alın.'
+        'ÖNERİLEN (OAuth Gerekmez): Yukarıdaki "Script Kodu Üret" butonuna basın, oluşan kodu kopyalayın.',
+        'Google Ads hesabınızda Araçlar → Toplu İşlemler → Komut Dosyaları (Scripts) → + Yeni Komut Dosyası açıp kodu yapıştırın.',
+        'Yetkilendir (Authorize) → Çalıştır (Run) dediğiniz anda gerçek kampanyalarınız NİHAT PRO bulut paneline akar; sıklığı "Saatlik" yapabilirsiniz.'
       ],
       links: [
-        { label: 'Google Ads Yönetici Hesabı (MCC) Aç', url: 'https://ads.google.com/home/tools/manager-accounts/' },
-        { label: 'Google OAuth 2.0 Playground', url: 'https://developers.google.com/oauthplayground/' },
-        { label: 'Google Cloud — OAuth İstemcileri', url: 'https://console.cloud.google.com/auth/clients' }
+        { label: 'Google Ads Komut Dosyaları (Scripts) Aç', url: 'https://ads.google.com/aw/bulk/scripts/management' },
+        { label: 'Google Ads Panelini Aç', url: 'https://ads.google.com/' }
+      ]
+    },
+    {
+      key: 'gemini',
+      name: 'Google Gemini AI API',
+      badge: 'Yapay Zeka Motoru',
+      quickLink: { label: 'Ücretsiz Gemini API Anahtarı Al (10 sn) ↗', url: 'https://aistudio.google.com/apikey' },
+      desc: 'İçerik Stüdyosu, Rakip Analizi, Hedef Kitle ve SEO/GEO önerilerinde canlı Gemini zekasını devreye alır (OAuth veya geçiş anahtarı gerektirmez).',
+      fields: [
+        { id: 'apiKey', label: 'Gemini API Anahtarı', placeholder: 'AIza... (Bulut kasasına şifreli kaydedilir)', secret: true },
+        { id: 'model', label: 'Model Adı', placeholder: 'gemini-2.5-flash', secret: false }
+      ],
+      guide: [
+        'aistudio.google.com/apikey adresini açın ve "Create API key" butonuna tıklayın.',
+        'AIza... ile başlayan anahtarı kopyalayıp yukarıdaki kutuya yapıştırın.',
+        '"Kaydet & Canlı Test Et" butonuna basın — anahtar AES-256-GCM şifreli bulut kasasına kaydedilir.'
+      ],
+      links: [
+        { label: 'Google AI Studio — API Anahtarı Al', url: 'https://aistudio.google.com/apikey' }
       ]
     },
     {
@@ -66,19 +88,6 @@ window.NihatViews.apis = function (root) {
       ]
     },
     {
-      key: 'gemini',
-      name: 'Google Gemini AI API',
-      badge: 'Yapay Zeka Motoru',
-      desc: 'İçerik Stüdyosu, Rakip Analizi ve Hedef Kitle araştırmalarında canlı Gemini zekasını devreye alır.',
-      fields: [
-        { id: 'apiKey', label: 'Gemini API Anahtarı', placeholder: 'Sunucu kasasına kaydedilecek gizli anahtar', secret: true },
-        { id: 'model', label: 'Model Adı', placeholder: 'gemini-2.5-flash', secret: false }
-      ],
-      guide: [
-        'aistudio.google.com/apikey adresinden yeni bir API anahtarı oluşturup sunucu kasasına kaydedin.'
-      ]
-    },
-    {
       key: 'openai',
       name: 'OpenAI API (Alternatif AI Motoru)',
       badge: 'Yapay Zeka Motoru',
@@ -108,23 +117,41 @@ window.NihatViews.apis = function (root) {
   async function refreshVaultStatus() {
     if (!window.NihatAuth || !window.NihatAuth.isAdmin()) return;
     try {
-      const resp = await window.NihatAuth.secureFetch('/api/vault');
-      if (!resp.ok) return;
-      const data = await resp.json();
-      if (data && data.ok && data.providers) {
-        vaultSummary = data.providers;
-        window.NihatStore.update(s => {
-          Object.keys(vaultSummary).forEach(k => {
-            if (s.apis[k]) {
-              const p = vaultSummary[k];
-              s.apis[k].connected = Boolean(p.configured);
-              if (p.configured && s.apis[k].statusText.startsWith('Bağlı Değil')) {
-                s.apis[k].statusText = 'Sunucu Kasasında Tanımlı';
+      const [vaultResp, bridgeResp] = await Promise.all([
+        window.NihatAuth.secureFetch('/api/vault'),
+        window.NihatAuth.secureFetch('/api/google-ads-bridge').catch(() => null)
+      ]);
+      if (bridgeResp && bridgeResp.ok) {
+        const bData = await bridgeResp.json().catch(() => null);
+        if (bData && bData.ok && bData.bridge) {
+          bridgeStatus = bData.bridge;
+        }
+      }
+      if (vaultResp && vaultResp.ok) {
+        const data = await vaultResp.json();
+        if (data && data.ok && data.providers) {
+          vaultSummary = data.providers;
+          window.NihatStore.update(s => {
+            Object.keys(vaultSummary).forEach(k => {
+              if (s.apis[k]) {
+                const p = vaultSummary[k];
+                if (p.configured || (k === 'google_ads' && bridgeStatus.lastSyncAt)) {
+                  s.apis[k].connected = true;
+                  if (k === 'google_ads' && bridgeStatus.lastSyncAt) {
+                    s.apis[k].statusText = 'Bağlı · Script Köprüsü';
+                    s.apis[k].lastTested = bridgeStatus.lastSyncAt;
+                  } else if (s.apis[k].statusText.startsWith('Bağlı Değil')) {
+                    s.apis[k].statusText = 'Sunucu Kasasında Tanımlı';
+                  }
+                }
+                Object.assign(s.apis[k].config, p.publicConfig || {});
+                if (k === 'google_ads' && bridgeStatus.customerId && !s.apis[k].config.customerId) {
+                  s.apis[k].config.customerId = bridgeStatus.customerId;
+                }
               }
-              Object.assign(s.apis[k].config, p.publicConfig || {});
-            }
+            });
           });
-        });
+        }
       }
     } catch {}
   }
