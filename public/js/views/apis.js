@@ -375,6 +375,121 @@ window.NihatViews.apis = function (root) {
       });
     }
 
+    const bridgeGenBtn = root.querySelector('#gads-bridge-gen-btn');
+    if (bridgeGenBtn) {
+      bridgeGenBtn.addEventListener('click', async () => {
+        const cidInput = root.querySelector('.api-field-input[data-api="google_ads"][data-field="customerId"]');
+        const customerId = (cidInput && cidInput.value.trim()) || '670-835-0197';
+        const prevText = bridgeGenBtn.textContent;
+        bridgeGenBtn.disabled = true;
+        bridgeGenBtn.textContent = 'Hazırlanıyor...';
+
+        try {
+          const resp = await window.NihatAuth.secureFetch('/api/google-ads-bridge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'generate', customerId })
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok || !data.scriptCode) {
+            window.NihatApp.toast((data && data.error) || 'Script kodu üretilemedi.', 'error');
+            bridgeGenBtn.disabled = false;
+            bridgeGenBtn.textContent = prevText;
+            return;
+          }
+          if (data.bridge) bridgeStatus = data.bridge;
+          render();
+
+          window.NihatApp.openModal({
+            eyebrow: 'OAuth Gerekmez · Google Ads Script Köprüsü',
+            title: 'Hazır Google Ads Script Kodu',
+            subtitle: 'Kodu kopyalayıp Google Ads → Araçlar → Komut Dosyaları (Scripts) bölümüne yapıştırın ve Çalıştır deyin.',
+            tone: 'emerald',
+            bodyHtml: `
+              <ol class="np-step-list mb-12">
+                <li class="np-step-item"><span class="np-step-num">1</span><span>Aşağıdaki <strong>Kodu Kopyala</strong> butonuna basın.</span></li>
+                <li class="np-step-item"><span class="np-step-num">2</span><span>Google Ads’te <strong>Araçlar → Toplu İşlemler → Komut Dosyaları (Scripts) → + Yeni Komut Dosyası</strong> açın, içindekileri silip yapıştırın.</span></li>
+                <li class="np-step-item"><span class="np-step-num">3</span><span><strong>Yetkilendir (Authorize) → Çalıştır (Run)</strong> deyin. Sıklığı <strong>Saatlik</strong> yaparsanız kampanyalarınız otomatik senkronize olur.</span></li>
+              </ol>
+              <textarea id="gads-script-textarea" class="code-textarea" readonly>${esc(data.scriptCode)}</textarea>
+              <div class="row gap-8 mt-12">
+                <button type="button" class="btn btn-primary btn-sm" id="gads-copy-script-btn">Kodu Kopyala</button>
+                <a href="https://ads.google.com/aw/bulk/scripts/management" target="_blank" rel="noopener noreferrer" class="btn btn-soft-primary btn-sm no-underline">Google Ads Scripts Sayfasını Aç ↗</a>
+              </div>
+            `,
+            footerHtml: `<button type="button" class="btn btn-secondary btn-sm" data-modal-close>Kapat</button>`,
+            onReady: card => {
+              const copyBtn = card.querySelector('#gads-copy-script-btn');
+              const ta = card.querySelector('#gads-script-textarea');
+              if (copyBtn && ta) {
+                copyBtn.addEventListener('click', async () => {
+                  try {
+                    await navigator.clipboard.writeText(ta.value);
+                    window.NihatApp.toast('Google Ads Script kodu panoya kopyalandı!', 'success');
+                  } catch {
+                    ta.select();
+                    document.execCommand('copy');
+                    window.NihatApp.toast('Google Ads Script kodu seçilip kopyalandı!', 'success');
+                  }
+                });
+              }
+            }
+          });
+        } catch {
+          window.NihatApp.toast('Köprü servisine ulaşılamadı.', 'error');
+          bridgeGenBtn.disabled = false;
+          bridgeGenBtn.textContent = prevText;
+        }
+      });
+    }
+
+    const bridgeRefreshBtn = root.querySelector('#gads-bridge-refresh-btn');
+    if (bridgeRefreshBtn) {
+      bridgeRefreshBtn.addEventListener('click', async () => {
+        bridgeRefreshBtn.disabled = true;
+        await window.NihatStore.syncFromServer(true);
+        await refreshVaultStatus();
+        render();
+        window.NihatApp.toast(
+          bridgeStatus.lastSyncAt
+            ? `Senkron güncel: ${bridgeStatus.lastCampaignCount} canlı kampanya yüklü.`
+            : 'Henüz Google Ads Script çalıştırılmadı. Kodu Google Ads içinde Çalıştır dedikten sonra tekrar yenileyin.',
+          bridgeStatus.lastSyncAt ? 'success' : 'info'
+        );
+      });
+    }
+
+    const bridgeRevokeBtn = root.querySelector('#gads-bridge-revoke-btn');
+    if (bridgeRevokeBtn) {
+      bridgeRevokeBtn.addEventListener('click', async () => {
+        const ok = await window.NihatApp.confirm({
+          eyebrow: 'Güvenlik Onayı',
+          title: 'Google Ads Script Köprüsü İptal Edilsin mi?',
+          message: 'Mevcut köprü anahtarı hemen devre dışı bırakılır. Google Ads içindeki eski script artık veri gönderemez.',
+          confirmLabel: 'İptal Et',
+          cancelLabel: 'Vazgeç',
+          tone: 'rose',
+          confirmClass: 'btn-soft-rose'
+        });
+        if (!ok) return;
+        try {
+          const resp = await window.NihatAuth.secureFetch('/api/google-ads-bridge', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'revoke' })
+          });
+          const data = await resp.json();
+          if (resp.ok && data.ok) {
+            bridgeStatus = data.bridge || { active: false };
+            render();
+            window.NihatApp.toast('Köprü anahtarı iptal edildi.', 'success');
+          }
+        } catch {
+          window.NihatApp.toast('İptal işlemi başarısız oldu.', 'error');
+        }
+      });
+    }
+
     root.querySelectorAll('.api-save-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         const key = btn.dataset.key;
