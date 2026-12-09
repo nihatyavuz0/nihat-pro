@@ -139,10 +139,11 @@ window.NihatCsvImporter = (function () {
   }
 
   const HEADER_ALIASES = {
-    campaign: ['kampanya', 'kampanya adi', 'campaign', 'campaign name'],
+    date: ['tarih', 'date', 'gun', 'day', 'hafta', 'week', 'ay', 'month'],
+    campaign: ['kampanya', 'kampanya adi', 'campaign', 'campaign name', 'reklam grubu', 'ad group'],
     status: ['kampanya durumu', 'durum', 'reklam durumu', 'campaign state', 'campaign status', 'status', 'ad state', 'ad status'],
     type: ['kampanya turu', 'campaign type', 'reklam turu', 'ad type'],
-    headline: ['baslik 1', 'baslik', 'headline 1', 'headline', 'reklam', 'ad', 'final url'],
+    headline: ['baslik 1', 'baslik', 'headline 1', 'headline', 'reklam', 'ad', 'final url', 'anahtar kelime', 'keyword'],
     description: ['aciklama 1', 'aciklama', 'description 1', 'description'],
     clicks: ['tiklamalar', 'tiklama', 'etkilesimler', 'clicks', 'interactions'],
     impressions: ['gosterimler', 'gosterim', 'impressions', 'impr'],
@@ -150,7 +151,7 @@ window.NihatCsvImporter = (function () {
     cpc: ['ort tbm', 'ortalama tbm', 'ort maliyet', 'avg cpc', 'average cpc', 'avg cost'],
     cost: ['maliyet', 'harcama', 'cost'],
     conversions: ['donusumler', 'donusum', 'conversions', 'conv'],
-    convValue: ['donusum degeri', 'don degeri', 'conv value', 'conversion value'],
+    convValue: ['donusum degeri', 'don degeri', 'conv value', 'conversion value', 'tum don degeri', 'all conv value'],
     qualityScore: ['kalite puani', 'optimizasyon puani', 'quality score', 'optimization score'],
     adStrength: ['reklam gucu', 'ad strength'],
     currency: ['para birimi kodu', 'para birimi', 'currency code', 'currency']
@@ -188,11 +189,21 @@ window.NihatCsvImporter = (function () {
       const hasIdentity = colMap.campaign !== undefined || colMap.headline !== undefined;
       if (hasIdentity && keys.length >= 2) {
         if (!best || keys.length > best.score) {
-          best = { index: i, colMap, score: keys.length };
+          best = { index: i, colMap, score: keys.length, mode: 'campaigns' };
         }
       }
     }
-    return best;
+    if (best) return best;
+
+    // Fallback: Google Ads time-series chart CSV (e.g. "Tarih,Conv. value" or "Date,Clicks,Cost")
+    for (let i = 0; i < limit; i++) {
+      const colMap = matchColumns(rows[i]);
+      const keys = Object.keys(colMap);
+      if (colMap.date !== undefined && keys.length >= 2) {
+        return { index: i, colMap, score: keys.length, mode: 'timeseries' };
+      }
+    }
+    return null;
   }
 
   function isSummaryRow(name, statusRaw) {
@@ -241,11 +252,75 @@ window.NihatCsvImporter = (function () {
 
     const headerInfo = findHeaderRow(rows);
     if (!headerInfo) {
-      throw new Error('Google Ads sütun başlıkları tanınamadı (Kampanya / Tıklamalar / Maliyet sütunları bulunamadı). Google Ads → Kampanyalar → İndir → .csv dosyasını seçin.');
+      throw new Error('Google Ads sütun başlıkları tanınamadı. Google Ads → Sol Menü → Kampanyalar → Tablonun sağ üstündeki "İndir → .csv" dosyasını seçin.');
     }
 
-    const { index: headerIdx, colMap } = headerInfo;
+    const { index: headerIdx, colMap, mode } = headerInfo;
     const cell = (r, key) => (colMap[key] !== undefined && r[colMap[key]] !== undefined ? String(r[colMap[key]]).trim() : '');
+
+    // Handle Google Ads Overview Time-Series Chart CSV gracefully (e.g. Zaman_serisi_grafiği.csv)
+    if (mode === 'timeseries') {
+      let days = 0;
+      let firstDate = '';
+      let lastDate = '';
+      let sumClicks = 0;
+      let sumImpr = 0;
+      let sumCost = 0;
+      let sumConv = 0;
+      let sumConvVal = 0;
+
+      for (let i = headerIdx + 1; i < rows.length; i++) {
+        const r = rows[i];
+        const dStr = cell(r, 'date');
+        if (!dStr || isSummaryRow(dStr, '')) continue;
+        days += 1;
+        if (!firstDate) firstDate = dStr;
+        lastDate = dStr;
+        sumClicks += Math.round(parseLocalizedNumber(cell(r, 'clicks')) || 0);
+        sumImpr += Math.round(parseLocalizedNumber(cell(r, 'impressions')) || 0);
+        sumCost += parseLocalizedNumber(cell(r, 'cost')) || 0;
+        sumConv += parseLocalizedNumber(cell(r, 'conversions')) || 0;
+        sumConvVal += parseLocalizedNumber(cell(r, 'convValue')) || 0;
+      }
+
+      if (days === 0) {
+        throw new Error('Zaman serisi CSV dosyasında geçerli tarih satırı bulunamadı.');
+      }
+
+      const currSym = currencySymbol(cell(rows[headerIdx + 1] || [], 'currency'));
+      const ctrPct = sumImpr > 0 ? (sumClicks / sumImpr) * 100 : 0;
+      const cpcVal = sumClicks > 0 && sumCost > 0 ? sumCost / sumClicks : 0;
+      const parts = [];
+      if (sumConvVal > 0) parts.push(`Dönüşüm değeri: ${currSym}${sumConvVal.toFixed(2).replace('.', ',')}`);
+      if (sumConv > 0) parts.push(`${sumConv} dönüşüm`);
+      if (sumClicks > 0) parts.push(`${sumClicks} tıklama`);
+      if (sumImpr > 0) parts.push(`${sumImpr} gösterim`);
+      if (sumCost > 0) parts.push(`Maliyet: ${currSym}${sumCost.toFixed(2).replace('.', ',')}`);
+
+      return {
+        mode: 'timeseries',
+        days,
+        dateRange: firstDate && lastDate && firstDate !== lastDate ? `${firstDate} – ${lastDate}` : firstDate,
+        campaigns: [{
+          id: 'ga_ts_1',
+          name: `Google Ads Zaman Serisi Özeti (${days} gün)`,
+          status: 'Aktif',
+          headline: `${firstDate} – ${lastDate}`.slice(0, 180),
+          description: (parts.length ? parts.join(' · ') : `${days} günlük özet veri`) + ' — Kampanya detayı için Kampanyalar tablosundan .csv indirin.',
+          ctr: `${ctrPct.toFixed(2)}%`,
+          cpc: `${currSym}${cpcVal.toFixed(2).replace('.', ',')}`,
+          qualityScore: 8,
+          issueFlag: null
+        }],
+        summary: {
+          totalClicks: sumClicks,
+          totalImpressions: sumImpr,
+          totalCost: Number(sumCost.toFixed(2)),
+          totalConversions: Number(sumConv.toFixed(2)),
+          totalConvValue: Number(sumConvVal.toFixed(2))
+        }
+      };
+    }
 
     let totalClicks = 0;
     let totalImpressions = 0;
@@ -441,10 +516,13 @@ window.NihatCsvImporter = (function () {
     });
 
     return {
+      mode: parsed.mode || 'campaigns',
       count: parsed.campaigns.length,
+      days: parsed.days || 0,
       issueCount: issueCampaigns.length,
       queuedIssues,
       totalClicks: parsed.summary.totalClicks,
+      totalConvValue: parsed.summary.totalConvValue,
       fileName: file.name
     };
   }

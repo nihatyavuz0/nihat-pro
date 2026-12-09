@@ -214,7 +214,9 @@ window.NihatViews.apis = function (root) {
               const apiState = s.apis[def.key] || { connected: false, statusText: 'Bağlı Değil', config: {} };
               const vInfo = vaultSummary[def.key] || { configured: false, publicConfig: {}, secretStatus: {} };
               const isBridgeSynced = def.hasScriptBridge && Boolean(bridgeStatus.lastSyncAt);
-              const isConnectedOrSaved = apiState.connected || vInfo.configured || isBridgeSynced;
+              const hasErrorStatus = String(apiState.statusText || '').includes('Hata');
+              const isCsvOrBridgeConnected = (apiState.connected && !hasErrorStatus) || isBridgeSynced;
+              const isConnectedOrSaved = isCsvOrBridgeConnected || vInfo.configured;
 
               const renderField = f => {
                 const hasSecretOnServer = f.secret && vInfo.secretStatus && vInfo.secretStatus[f.id];
@@ -261,17 +263,17 @@ window.NihatViews.apis = function (root) {
                   ` : ''}
 
                   ${def.hasCsvImport ? `
-                    <div class="bridge-banner ${apiState.connected ? 'active' : ''} stack-sm">
+                    <div class="bridge-banner ${isCsvOrBridgeConnected ? 'active' : ''} stack-sm">
                       <div class="row-between">
-                        <strong class="fs-13 ${apiState.connected ? 'text-emerald' : 'text-primary'}">
-                          ${apiState.connected ? '✓ Google Ads Raporu Yüklü & Bulutta Senkron' : 'Google Ads CSV Raporu Yükle (Yetkilendirme Gerekmez)'}
+                        <strong class="fs-13 ${isCsvOrBridgeConnected ? 'text-emerald' : 'text-primary'}">
+                          ${isCsvOrBridgeConnected ? '✓ Google Ads Raporu Yüklü & Bulutta Senkron' : 'Google Ads CSV Raporu Yükle (Yetkilendirme Gerekmez)'}
                         </strong>
-                        ${apiState.connected ? `<span class="badge badge-success">Hazır</span>` : ''}
+                        ${isCsvOrBridgeConnected ? `<span class="badge badge-success">Hazır</span>` : ''}
                       </div>
                       <div class="fs-12 text-sec">
-                        ${apiState.connected && apiState.lastTested
+                        ${isCsvOrBridgeConnected && apiState.lastTested
                           ? `Son aktarım: <strong>${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}</strong> · ${esc(apiState.statusText || 'Aktif')}`
-                          : 'Google Ads → Kampanyalar → İndir (.csv) dosyasını seçin; OAuth, geçiş anahtarı veya API ayarı olmadan tüm kampanyalarınız anında panele işlenir.'}
+                          : 'Google Ads → Sol Menü → Kampanyalar → Tablonun sağ üstündeki "İndir → .csv" dosyasını seçin; yetkilendirme olmadan kampanyalarınız buluta işlenir.'}
                       </div>
                       <div class="row gap-8">
                         <label class="btn btn-primary btn-sm cursor-pointer">
@@ -279,7 +281,7 @@ window.NihatViews.apis = function (root) {
                           <input type="file" id="apis-gads-csv-input" accept=".csv,.tsv,.txt,text/csv" class="hidden" />
                         </label>
                         <a href="https://ads.google.com/aw/campaigns" target="_blank" rel="noopener noreferrer" class="btn btn-soft-primary btn-sm no-underline">Google Ads Kampanyalar ↗</a>
-                        ${apiState.connected ? `<button type="button" class="btn btn-secondary btn-sm" id="apis-goto-campaigns-btn">Kampanyaları Gör</button>` : ''}
+                        ${isCsvOrBridgeConnected ? `<button type="button" class="btn btn-secondary btn-sm" id="apis-goto-campaigns-btn">Kampanyaları Gör</button>` : ''}
                       </div>
                     </div>
                   ` : ''}
@@ -398,10 +400,17 @@ window.NihatViews.apis = function (root) {
         try {
           const res = await window.NihatCsvImporter.importGoogleAdsCsvFile(file);
           render();
-          window.NihatApp.toast(
-            `${res.count} kampanya yüklendi ve kalıcı bulut kasasına kaydedildi (${res.issueCount} tespit).`,
-            'success'
-          );
+          if (res.mode === 'timeseries') {
+            window.NihatApp.toast(
+              `Zaman serisi özeti (${res.days} gün) yüklendi! Tek tek kampanya analizi için Google Ads → Kampanyalar tablosundan İndir → .csv dosyasını da yükleyebilirsiniz.`,
+              'info'
+            );
+          } else {
+            window.NihatApp.toast(
+              `${res.count} kampanya yüklendi ve kalıcı bulut kasasına kaydedildi (${res.issueCount} tespit).`,
+              'success'
+            );
+          }
         } catch (err) {
           window.NihatApp.toast((err && err.message) || 'CSV dosyası okunamadı.', 'error');
         } finally {
