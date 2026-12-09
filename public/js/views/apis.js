@@ -8,15 +8,15 @@ window.NihatViews.apis = function (root) {
   const API_DEFS = [
     {
       key: 'google_ads',
-      name: 'Google Ads API',
+      name: 'Google Ads (CSV & API)',
       badge: 'Reklam',
+      hasCsvImport: true,
       hasScriptBridge: true,
-      desc: 'Kampanya performansı çekme, RSA başlık/açıklama denetimi ve canlı hata yakalama. OAuth/geçiş anahtarına takılmadan Script Köprüsü ile 60 saniyede bağlanabilirsiniz.',
-      fields: [
-        { id: 'customerId', label: 'Müşteri ID (10 Haneli)', placeholder: '670-835-0197', secret: false },
-        { id: 'managerId', label: 'MCC Yönetici ID (Opsiyonel)', placeholder: '303-278-0562', secret: false }
-      ],
+      desc: 'Google Ads → Kampanyalar → İndir (.csv) dosyasını yükleyin; geçiş anahtarı veya yetkilendirme olmadan gerçek kampanyalarınız buluta aktarılır ve 3 katmanlı denetlenir.',
+      fields: [],
       advancedFields: [
+        { id: 'customerId', label: 'Müşteri ID (10 Haneli)', placeholder: '670-835-0197', secret: false },
+        { id: 'managerId', label: 'MCC Yönetici ID (Opsiyonel)', placeholder: '303-278-0562', secret: false },
         { id: 'developerToken', label: 'Developer Token (Opsiyonel OAuth Yöntemi)', placeholder: 'Bulut kasasına kaydedilecek gizli anahtar', secret: true },
         { id: 'accessToken', label: 'OAuth 2.0 Access Token', placeholder: 'Bulut kasasına kaydedilecek gizli token', secret: true },
         { id: 'refreshToken', label: 'OAuth Refresh Token (Otomatik Yenileme)', placeholder: '1 saat dolmadan otomatik yenileme için', secret: true },
@@ -24,13 +24,12 @@ window.NihatViews.apis = function (root) {
         { id: 'clientSecret', label: 'OAuth Client Secret', placeholder: 'GOCSPX-...', secret: true }
       ],
       guide: [
-        'ÖNERİLEN (OAuth Gerekmez): Yukarıdaki "Script Kodu Üret" butonuna basın, oluşan kodu kopyalayın.',
-        'Google Ads hesabınızda Araçlar → Toplu İşlemler → Komut Dosyaları (Scripts) → + Yeni Komut Dosyası açıp kodu yapıştırın.',
-        'Yetkilendir (Authorize) → Çalıştır (Run) dediğiniz anda gerçek kampanyalarınız NİHAT PRO bulut paneline akar; sıklığı "Saatlik" yapabilirsiniz.'
+        'EN KOLAY YOL (.CSV — Yetkilendirme Gerekmez): ads.google.com → Kampanyalar sekmesine girin.',
+        'Tablonun sağ üstündeki "İndir" (Download) simgesine tıklayıp ".csv" seçeneğini indirin.',
+        'NİHAT PRO’da "Google Ads CSV Raporu Yükle (.csv)" butonundan o dosyayı seçin — tüm kampanyalarınız otomatik analiz edilip bulut kasasına kaydedilir.'
       ],
       links: [
-        { label: 'Google Ads Komut Dosyaları (Scripts) Aç', url: 'https://ads.google.com/aw/bulk/scripts/management' },
-        { label: 'Google Ads Panelini Aç', url: 'https://ads.google.com/' }
+        { label: 'Google Ads Kampanyalar Sayfasını Aç', url: 'https://ads.google.com/aw/campaigns' }
       ]
     },
     {
@@ -261,27 +260,26 @@ window.NihatViews.apis = function (root) {
                     </div>
                   ` : ''}
 
-                  ${def.hasScriptBridge ? `
-                    <div class="bridge-banner ${bridgeStatus.active ? 'active' : ''} stack-sm">
+                  ${def.hasCsvImport ? `
+                    <div class="bridge-banner ${apiState.connected ? 'active' : ''} stack-sm">
                       <div class="row-between">
-                        <strong class="fs-13 ${bridgeStatus.active ? 'text-emerald' : 'text-primary'}">
-                          ${bridgeStatus.active ? '✓ OAuth’suz Google Ads Script Köprüsü Aktif' : '⚡ OAuth’suz Hızlı Bağlantı — Script Köprüsü (Önerilen)'}
+                        <strong class="fs-13 ${apiState.connected ? 'text-emerald' : 'text-primary'}">
+                          ${apiState.connected ? '✓ Google Ads Raporu Yüklü & Bulutta Senkron' : 'Google Ads CSV Raporu Yükle (Yetkilendirme Gerekmez)'}
                         </strong>
-                        ${bridgeStatus.lastSyncAt ? `<span class="badge badge-success">Canlı</span>` : ''}
+                        ${apiState.connected ? `<span class="badge badge-success">Hazır</span>` : ''}
                       </div>
                       <div class="fs-12 text-sec">
-                        ${bridgeStatus.lastSyncAt
-                          ? `Son senkron: <strong>${esc(new Date(bridgeStatus.lastSyncAt).toLocaleString('tr-TR'))}</strong> · ${Number(bridgeStatus.lastCampaignCount) || 0} kampanya (${esc(bridgeStatus.accountName || bridgeStatus.customerId || 'Google Ads')})`
-                          : 'Google Cloud, OAuth, geçiş anahtarı veya Developer Token onayı beklemeden gerçek kampanyalarınızı doğrudan çekin.'}
+                        ${apiState.connected && apiState.lastTested
+                          ? `Son aktarım: <strong>${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}</strong> · ${esc(apiState.statusText || 'Aktif')}`
+                          : 'Google Ads → Kampanyalar → İndir (.csv) dosyasını seçin; OAuth, geçiş anahtarı veya API ayarı olmadan tüm kampanyalarınız anında panele işlenir.'}
                       </div>
                       <div class="row gap-8">
-                        <button type="button" class="btn btn-primary btn-sm" id="gads-bridge-gen-btn">
-                          ${bridgeStatus.active ? 'Script Kodunu Yenile' : 'Script Kodu Üret (OAuth Gerekmez)'}
-                        </button>
-                        ${bridgeStatus.active ? `
-                          <button type="button" class="btn btn-secondary btn-sm" id="gads-bridge-refresh-btn">Durumu Yenile</button>
-                          <button type="button" class="btn btn-soft-rose btn-sm" id="gads-bridge-revoke-btn">İptal Et</button>
-                        ` : ''}
+                        <label class="btn btn-primary btn-sm cursor-pointer">
+                          Google Ads CSV Yükle (.csv)
+                          <input type="file" id="apis-gads-csv-input" accept=".csv,.tsv,.txt,text/csv" class="hidden" />
+                        </label>
+                        <a href="https://ads.google.com/aw/campaigns" target="_blank" rel="noopener noreferrer" class="btn btn-soft-primary btn-sm no-underline">Google Ads Kampanyalar ↗</a>
+                        ${apiState.connected ? `<button type="button" class="btn btn-secondary btn-sm" id="apis-goto-campaigns-btn">Kampanyaları Gör</button>` : ''}
                       </div>
                     </div>
                   ` : ''}
@@ -290,23 +288,40 @@ window.NihatViews.apis = function (root) {
                     ${def.fields.map(renderField).join('')}
                     ${def.advancedFields && def.advancedFields.length ? `
                       <details class="details-panel mt-4">
-                        <summary>Gelişmiş: Klasik Google Ads OAuth 2.0 Ayarları (Opsiyonel)</summary>
+                        <summary>İleride Kullanım İçin: API / OAuth &amp; Script Köprüsü Ayarları (Opsiyonel)</summary>
                         <div class="stack-sm mt-8">
+                          ${def.hasScriptBridge ? `
+                            <div class="row gap-8 mb-4">
+                              <button type="button" class="btn btn-secondary btn-sm" id="gads-bridge-gen-btn">
+                                ${bridgeStatus.active ? 'Script Kodunu Yenile' : 'Google Ads Script Kodu Üret'}
+                              </button>
+                              ${bridgeStatus.active ? `
+                                <button type="button" class="btn btn-ghost btn-sm" id="gads-bridge-refresh-btn">Köprüyü Yenile</button>
+                                <button type="button" class="btn btn-soft-rose btn-sm" id="gads-bridge-revoke-btn">Köprüyü İptal Et</button>
+                              ` : ''}
+                            </div>
+                          ` : ''}
                           ${def.advancedFields.map(renderField).join('')}
+                          <div class="row gap-8 mt-4">
+                            <button type="button" class="btn btn-secondary btn-sm api-save-btn" data-key="${esc(def.key)}">API Kasasına Kaydet</button>
+                            <button type="button" class="btn btn-primary btn-sm api-test-btn" data-key="${esc(def.key)}">API Kaydet &amp; Test Et</button>
+                          </div>
                         </div>
                       </details>
                     ` : ''}
                   </div>
 
-                  <div class="row-between mt-8">
-                    <span class="fs-11-5 text-muted">
-                      ${apiState.lastTested ? `Son işlem: ${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}` : 'Bulut kasasıyla korunuyor'}
-                    </span>
-                    <div class="row">
-                      <button type="button" class="btn btn-secondary btn-sm api-save-btn" data-key="${esc(def.key)}">Kasaya Kaydet</button>
-                      <button type="button" class="btn btn-primary btn-sm api-test-btn" data-key="${esc(def.key)}">Kaydet &amp; Canlı Test Et</button>
+                  ${!def.hasCsvImport ? `
+                    <div class="row-between mt-8">
+                      <span class="fs-11-5 text-muted">
+                        ${apiState.lastTested ? `Son işlem: ${esc(new Date(apiState.lastTested).toLocaleString('tr-TR'))}` : 'Bulut kasasıyla korunuyor'}
+                      </span>
+                      <div class="row">
+                        <button type="button" class="btn btn-secondary btn-sm api-save-btn" data-key="${esc(def.key)}">Kasaya Kaydet</button>
+                        <button type="button" class="btn btn-primary btn-sm api-test-btn" data-key="${esc(def.key)}">Kaydet &amp; Canlı Test Et</button>
+                      </div>
                     </div>
-                  </div>
+                  ` : ''}
                 </article>
               `;
             }).join('')}
@@ -373,6 +388,31 @@ window.NihatViews.apis = function (root) {
         });
         window.NihatApp.toast('Marka profili kaydedildi!', 'success');
       });
+    }
+
+    const csvInput = root.querySelector('#apis-gads-csv-input');
+    if (csvInput && window.NihatCsvImporter) {
+      csvInput.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const res = await window.NihatCsvImporter.importGoogleAdsCsvFile(file);
+          render();
+          window.NihatApp.toast(
+            `${res.count} kampanya yüklendi ve kalıcı bulut kasasına kaydedildi (${res.issueCount} tespit).`,
+            'success'
+          );
+        } catch (err) {
+          window.NihatApp.toast((err && err.message) || 'CSV dosyası okunamadı.', 'error');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
+
+    const gotoCampBtn = root.querySelector('#apis-goto-campaigns-btn');
+    if (gotoCampBtn) {
+      gotoCampBtn.addEventListener('click', () => window.NihatApp.navigate('campaigns'));
     }
 
     const bridgeGenBtn = root.querySelector('#gads-bridge-gen-btn');
