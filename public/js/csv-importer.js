@@ -160,22 +160,32 @@ window.NihatCsvImporter = (function () {
   function matchColumns(headerRow) {
     const normCells = headerRow.map(normalizeHeader);
     const map = {};
+    const usedIndices = new Set();
+
+    // Pass 1: Exact alias matches first (prevents "conv value" from matching "conv")
     for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
-      let foundIdx = -1;
-      // 1. Exact alias match first
       for (const alias of aliases) {
-        const idx = normCells.findIndex(c => c === alias);
-        if (idx >= 0) { foundIdx = idx; break; }
-      }
-      // 2. Starts-with / partial fallback for headers like "Tıklamalar" or "Kampanya (Arama)"
-      if (foundIdx < 0 && key !== 'ctr' && key !== 'campaign') {
-        for (const alias of aliases) {
-          if (alias.length < 4) continue;
-          const idx = normCells.findIndex(c => c.startsWith(alias));
-          if (idx >= 0) { foundIdx = idx; break; }
+        const idx = normCells.findIndex((c, i) => !usedIndices.has(i) && c === alias);
+        if (idx >= 0) {
+          map[key] = idx;
+          usedIndices.add(idx);
+          break;
         }
       }
-      if (foundIdx >= 0) map[key] = foundIdx;
+    }
+
+    // Pass 2: Starts-with fallback only for unmatched keys & unmatched columns
+    for (const [key, aliases] of Object.entries(HEADER_ALIASES)) {
+      if (map[key] !== undefined || key === 'ctr' || key === 'campaign' || key === 'conversions') continue;
+      for (const alias of aliases) {
+        if (alias.length < 4) continue;
+        const idx = normCells.findIndex((c, i) => !usedIndices.has(i) && c.startsWith(alias));
+        if (idx >= 0) {
+          map[key] = idx;
+          usedIndices.add(idx);
+          break;
+        }
+      }
     }
     return map;
   }
