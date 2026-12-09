@@ -134,13 +134,14 @@ window.NihatViews.apis = function (root) {
             Object.keys(vaultSummary).forEach(k => {
               if (s.apis[k]) {
                 const p = vaultSummary[k];
-                if (p.configured || (k === 'google_ads' && bridgeStatus.lastSyncAt)) {
+                const isErr = String(s.apis[k].statusText || '').includes('Hata');
+                if ((p.configured && !isErr) || (k === 'google_ads' && bridgeStatus.lastSyncAt)) {
                   s.apis[k].connected = true;
                   if (k === 'google_ads' && bridgeStatus.lastSyncAt) {
                     s.apis[k].statusText = 'Bağlı · Script Köprüsü';
                     s.apis[k].lastTested = bridgeStatus.lastSyncAt;
                   } else if (s.apis[k].statusText.startsWith('Bağlı Değil')) {
-                    s.apis[k].statusText = 'Sunucu Kasasında Tanımlı';
+                    s.apis[k].statusText = 'Bulut Kasasında Tanımlı';
                   }
                 }
                 Object.assign(s.apis[k].config, p.publicConfig || {});
