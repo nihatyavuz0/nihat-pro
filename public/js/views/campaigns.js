@@ -50,11 +50,17 @@ window.NihatViews.campaigns = function (root) {
         <div class="row-between mb-14">
           <div>
             <h3 class="card-title">Google Ads Arama Ağı Kampanyaları</h3>
-            <p class="card-subtitle">Başlık ≤ 30 karakter, açıklama ≤ 90 karakter ve Kalite Puanı ≥ 8 hedefiyle sürekli denetlenir.</p>
+            <p class="card-subtitle">Google Ads → Kampanyalar → İndir (.csv) dosyasını yükleyerek gerçek kampanyalarınızı yetkilendirme gerekmeden anında analiz edin.</p>
           </div>
-          <span class="badge ${s.apis.google_ads.connected ? 'badge-success' : 'badge-neutral'}">
-            ${s.apis.google_ads.connected ? 'Google Ads API Bağlı' : 'Yerel Denetim Modu'}
-          </span>
+          <div class="row gap-8">
+            <label class="btn btn-primary btn-sm cursor-pointer">
+              Google Ads CSV Yükle (.csv)
+              <input type="file" id="campaigns-gads-csv-input" accept=".csv,.tsv,.txt,text/csv" class="hidden" />
+            </label>
+            <span class="badge ${s.apis.google_ads.connected ? 'badge-success' : 'badge-neutral'}">
+              ${s.apis.google_ads.connected ? esc(s.apis.google_ads.statusText || 'Google Ads Bağlı') : 'Yerel Denetim Modu'}
+            </span>
+          </div>
         </div>
 
         <div class="stack-sm">
@@ -350,6 +356,26 @@ window.NihatViews.campaigns = function (root) {
     if (addBtn) addBtn.addEventListener('click', openAddModal);
     const apiBtn = root.querySelector('#goto-apis-btn');
     if (apiBtn) apiBtn.addEventListener('click', () => window.NihatApp.navigate('apis'));
+
+    const csvInput = root.querySelector('#campaigns-gads-csv-input');
+    if (csvInput && window.NihatCsvImporter) {
+      csvInput.addEventListener('change', async e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const res = await window.NihatCsvImporter.importGoogleAdsCsvFile(file);
+          render();
+          window.NihatApp.toast(
+            `${res.count} gerçek kampanya yüklendi ve buluta kaydedildi (${res.issueCount} tespit).`,
+            'success'
+          );
+        } catch (err) {
+          window.NihatApp.toast((err && err.message) || 'CSV dosyası okunamadı.', 'error');
+        } finally {
+          e.target.value = '';
+        }
+      });
+    }
   }
 
   render();
