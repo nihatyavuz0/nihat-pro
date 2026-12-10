@@ -278,6 +278,7 @@ window.NihatCsvImporter = (function () {
       let sumCost = 0;
       let sumConv = 0;
       let sumConvVal = 0;
+      const series = [];
 
       for (let i = headerIdx + 1; i < rows.length; i++) {
         const r = rows[i];
@@ -286,11 +287,29 @@ window.NihatCsvImporter = (function () {
         days += 1;
         if (!firstDate) firstDate = dStr;
         lastDate = dStr;
-        sumClicks += Math.round(parseLocalizedNumber(cell(r, 'clicks')) || 0);
-        sumImpr += Math.round(parseLocalizedNumber(cell(r, 'impressions')) || 0);
-        sumCost += parseLocalizedNumber(cell(r, 'cost')) || 0;
-        sumConv += parseLocalizedNumber(cell(r, 'conversions')) || 0;
-        sumConvVal += parseLocalizedNumber(cell(r, 'convValue')) || 0;
+        const dClicks = Math.round(parseLocalizedNumber(cell(r, 'clicks')) || 0);
+        const dImpr = Math.round(parseLocalizedNumber(cell(r, 'impressions')) || 0);
+        const dCost = parseLocalizedNumber(cell(r, 'cost')) || 0;
+        const dConv = parseLocalizedNumber(cell(r, 'conversions')) || 0;
+        const dConvVal = parseLocalizedNumber(cell(r, 'convValue')) || 0;
+        sumClicks += dClicks;
+        sumImpr += dImpr;
+        sumCost += dCost;
+        sumConv += dConv;
+        sumConvVal += dConvVal;
+
+        const primaryVal = dConvVal > 0 ? dConvVal : (dClicks > 0 ? dClicks : (dCost > 0 ? dCost : dImpr));
+        if (series.length < 60) {
+          series.push({
+            label: dStr.slice(0, 40),
+            value: Number(primaryVal.toFixed(2)),
+            clicks: dClicks,
+            impressions: dImpr,
+            cost: Number(dCost.toFixed(2)),
+            conversions: Number(dConv.toFixed(2)),
+            convValue: Number(dConvVal.toFixed(2))
+          });
+        }
       }
 
       if (days === 0) {
@@ -310,7 +329,9 @@ window.NihatCsvImporter = (function () {
       return {
         mode: 'timeseries',
         days,
+        currency: currSym,
         dateRange: firstDate && lastDate && firstDate !== lastDate ? `${firstDate} – ${lastDate}` : firstDate,
+        series,
         campaigns: [{
           id: 'ga_ts_1',
           name: `Google Ads Zaman Serisi Özeti (${days} gün)`,
@@ -339,7 +360,13 @@ window.NihatCsvImporter = (function () {
     let totalConvValue = 0;
 
     const campaigns = [];
+    const series = [];
     const seenByName = new Map();
+    let detectedCurrency = '₺';
+    let dateRangeStr = '';
+    if (headerIdx >= 2 && rows[1] && rows[1][0] && rows[1].length <= 2) {
+      dateRangeStr = String(rows[1][0]).trim().slice(0, 80);
+    }
 
     for (let i = headerIdx + 1; i < rows.length && campaigns.length < 100; i++) {
       const r = rows[i];
@@ -365,6 +392,7 @@ window.NihatCsvImporter = (function () {
       }
 
       const currSym = currencySymbol(cell(r, 'currency'));
+      if (cell(r, 'currency')) detectedCurrency = currSym;
       const cpcStr = cpcVal !== null
         ? `${currSym}${cpcVal.toFixed(2).replace('.', ',')}`
         : (cell(r, 'cpc') || `${currSym}0,00`);
@@ -430,6 +458,18 @@ window.NihatCsvImporter = (function () {
       };
       campaigns.push(item);
       seenByName.set(normKey, item);
+      if (series.length < 30) {
+        const metricVal = convValue > 0 ? convValue : (clicks > 0 ? clicks : (cost > 0 ? cost : impressions));
+        series.push({
+          label: rawName.slice(0, 48),
+          value: Number(metricVal.toFixed(2)),
+          clicks,
+          impressions,
+          cost: Number(cost.toFixed(2)),
+          conversions: Number(conversions.toFixed(2)),
+          convValue: Number(convValue.toFixed(2))
+        });
+      }
     }
 
     if (campaigns.length === 0) {
@@ -437,6 +477,11 @@ window.NihatCsvImporter = (function () {
     }
 
     return {
+      mode: 'campaigns',
+      days: 0,
+      currency: detectedCurrency,
+      dateRange: dateRangeStr,
+      series,
       campaigns,
       summary: {
         totalClicks,
@@ -471,7 +516,36 @@ window.NihatCsvImporter = (function () {
 
     let queuedIssues = 0;
 
+    const avgCtr = parsed.summary.totalImpressions > 0
+      ? Number(((parsed.summary.totalClicks / parsed.summary.totalImpressions) * 100).toFixed(2))
+      : 0;
+    const avgCpc = parsed.summary.totalClicks > 0 && parsed.summary.totalCost > 0
+      ? Number((parsed.summary.totalCost / parsed.summary.totalClicks).toFixed(2))
+      : 0;
+
+    const reportObj = {
+      fileName: String(file.name || 'rapor.csv').slice(0, 160),
+      importedAt: nowIso,
+      mode: parsed.mode || 'campaigns',
+      dateRange: parsed.dateRange || '',
+      currency: parsed.currency || '₺',
+      totals: {
+        campaigns: parsed.mode === 'timeseries' ? 0 : parsed.campaigns.length,
+        days: parsed.days || 0,
+        clicks: parsed.summary.totalClicks,
+        impressions: parsed.summary.totalImpressions,
+        ctr: avgCtr,
+        avgCpc,
+        cost: parsed.summary.totalCost,
+        conversions: parsed.summary.totalConversions,
+        convValue: parsed.summary.totalConvValue,
+        roas: computedRoas !== null ? computedRoas : 0
+      },
+      series: Array.isArray(parsed.series) ? parsed.series.slice(0, 60) : []
+    };
+
     window.NihatStore.update(s => {
+      s.googleAdsReport = reportObj;
       s.campaigns.googleAds = parsed.campaigns;
       s.metrics.adsHealth = adsHealth;
       if (parsed.summary.totalClicks > 0) {
