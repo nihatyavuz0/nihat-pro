@@ -273,6 +273,7 @@ window.NihatStore = (function () {
         }
       ],
       contents: [],
+      googleAdsReport: null,
       // Public metadata ONLY — secret API keys/tokens are NEVER stored in browser state!
       apis: {
         google_ads: {
@@ -374,6 +375,9 @@ window.NihatStore = (function () {
     if (Array.isArray(cleanParsed.competitors)) merged.competitors = cleanParsed.competitors;
     if (Array.isArray(cleanParsed.personas)) merged.personas = cleanParsed.personas;
     if (Array.isArray(cleanParsed.contents)) merged.contents = cleanParsed.contents;
+    if (cleanParsed.googleAdsReport && typeof cleanParsed.googleAdsReport === 'object') {
+      merged.googleAdsReport = cleanParsed.googleAdsReport;
+    }
     if (Array.isArray(cleanParsed.auditLog)) merged.auditLog = cleanParsed.auditLog;
 
     merged.revision = Number(cleanParsed.revision) || 0;

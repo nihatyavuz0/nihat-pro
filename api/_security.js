@@ -1388,6 +1388,36 @@ function validateAndNormalizeState(incoming, expectedOwner) {
     competitors: Array.isArray(incoming.competitors) ? incoming.competitors.slice(0, 60) : [],
     personas: Array.isArray(incoming.personas) ? incoming.personas.slice(0, 60) : [],
     contents: Array.isArray(incoming.contents) ? incoming.contents.slice(0, 80) : [],
+    googleAdsReport: incoming.googleAdsReport && typeof incoming.googleAdsReport === 'object' ? {
+      fileName: clampStr(incoming.googleAdsReport.fileName, 160),
+      importedAt: clampStr(incoming.googleAdsReport.importedAt, 40),
+      mode: incoming.googleAdsReport.mode === 'timeseries' ? 'timeseries' : 'campaigns',
+      dateRange: clampStr(incoming.googleAdsReport.dateRange, 80),
+      currency: clampStr(incoming.googleAdsReport.currency || '₺', 8),
+      totals: incoming.googleAdsReport.totals && typeof incoming.googleAdsReport.totals === 'object' ? {
+        campaigns: Math.round(clampNum(incoming.googleAdsReport.totals.campaigns, 0, 1000, 0)),
+        days: Math.round(clampNum(incoming.googleAdsReport.totals.days, 0, 3660, 0)),
+        clicks: Math.round(clampNum(incoming.googleAdsReport.totals.clicks, 0, 1000000000, 0)),
+        impressions: Math.round(clampNum(incoming.googleAdsReport.totals.impressions, 0, 10000000000, 0)),
+        ctr: Number(clampNum(incoming.googleAdsReport.totals.ctr, 0, 100, 0).toFixed(2)),
+        avgCpc: Number(clampNum(incoming.googleAdsReport.totals.avgCpc, 0, 1000000, 0).toFixed(2)),
+        cost: Number(clampNum(incoming.googleAdsReport.totals.cost, 0, 1000000000, 0).toFixed(2)),
+        conversions: Number(clampNum(incoming.googleAdsReport.totals.conversions, 0, 100000000, 0).toFixed(2)),
+        convValue: Number(clampNum(incoming.googleAdsReport.totals.convValue, 0, 10000000000, 0).toFixed(2)),
+        roas: Number(clampNum(incoming.googleAdsReport.totals.roas, 0, 10000, 0).toFixed(2))
+      } : undefined,
+      series: Array.isArray(incoming.googleAdsReport.series)
+        ? incoming.googleAdsReport.series.slice(0, 60).map(pt => ({
+            label: clampStr(pt && pt.label, 80),
+            value: Number(clampNum(pt && pt.value, 0, 10000000000, 0).toFixed(2)),
+            clicks: Math.round(clampNum(pt && pt.clicks, 0, 1000000000, 0)),
+            impressions: Math.round(clampNum(pt && pt.impressions, 0, 10000000000, 0)),
+            cost: Number(clampNum(pt && pt.cost, 0, 1000000000, 0).toFixed(2)),
+            conversions: Number(clampNum(pt && pt.conversions, 0, 100000000, 0).toFixed(2)),
+            convValue: Number(clampNum(pt && pt.convValue, 0, 10000000000, 0).toFixed(2))
+          }))
+        : []
+    } : null,
     apis: scrubApiSecretsFromState(incoming.apis),
     auditLog: Array.isArray(incoming.auditLog) ? incoming.auditLog.slice(0, 200) : []
   };
