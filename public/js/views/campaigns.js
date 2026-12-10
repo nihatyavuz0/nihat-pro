@@ -45,7 +45,11 @@ window.NihatViews.campaigns = function (root) {
   }
 
   function renderGoogleAds(s) {
+    const reportHtml = s.googleAdsReport && window.NihatCsvImporter
+      ? window.NihatCsvImporter.renderReportWidget(s.googleAdsReport, { csvInputId: 'campaigns-report-csv-input', showGoCampaigns: false })
+      : '';
     return `
+      ${reportHtml}
       <section class="card">
         <div class="row-between mb-14">
           <div>
@@ -357,9 +361,9 @@ window.NihatViews.campaigns = function (root) {
     const apiBtn = root.querySelector('#goto-apis-btn');
     if (apiBtn) apiBtn.addEventListener('click', () => window.NihatApp.navigate('apis'));
 
-    const csvInput = root.querySelector('#campaigns-gads-csv-input');
-    if (csvInput && window.NihatCsvImporter) {
-      csvInput.addEventListener('change', async e => {
+    const bindCsvEl = el => {
+      if (!el || !window.NihatCsvImporter) return;
+      el.addEventListener('change', async e => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         try {
@@ -382,7 +386,9 @@ window.NihatViews.campaigns = function (root) {
           e.target.value = '';
         }
       });
-    }
+    };
+    bindCsvEl(root.querySelector('#campaigns-gads-csv-input'));
+    bindCsvEl(root.querySelector('#campaigns-report-csv-input'));
   }
 
   render();

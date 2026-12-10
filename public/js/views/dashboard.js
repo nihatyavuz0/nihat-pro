@@ -93,6 +93,10 @@ window.NihatViews.dashboard = function (root) {
         </div>
       </section>
 
+      ${s.googleAdsReport && window.NihatCsvImporter
+        ? window.NihatCsvImporter.renderReportWidget(s.googleAdsReport, { csvInputId: 'dash-gads-csv-input', showGoCampaigns: true })
+        : ''}
+
       <section class="grid grid-asymmetric">
         <div class="card">
           <div class="card-header">
@@ -230,6 +234,28 @@ window.NihatViews.dashboard = function (root) {
       }
       window.NihatApp.pendingAuditUrl = url;
       window.NihatApp.navigate('site-audit');
+    });
+  }
+
+  const dashCsvInput = root.querySelector('#dash-gads-csv-input');
+  if (dashCsvInput && window.NihatCsvImporter) {
+    dashCsvInput.addEventListener('change', async e => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const res = await window.NihatCsvImporter.importGoogleAdsCsvFile(file);
+        window.NihatViews.dashboard(root);
+        window.NihatApp.toast(
+          res.mode === 'timeseries'
+            ? `Google Ads zaman serisi (${res.days} gün) güncellendi!`
+            : `${res.count} kampanya yüklendi ve ana sayfaya işlendi!`,
+          'success'
+        );
+      } catch (err) {
+        window.NihatApp.toast((err && err.message) || 'CSV dosyası okunamadı.', 'error');
+      } finally {
+        e.target.value = '';
+      }
     });
   }
 };

@@ -400,18 +400,18 @@ window.NihatViews.apis = function (root) {
         if (!file) return;
         try {
           const res = await window.NihatCsvImporter.importGoogleAdsCsvFile(file);
-          render();
           if (res.mode === 'timeseries') {
             window.NihatApp.toast(
-              `Zaman serisi özeti (${res.days} gün) yüklendi! Tek tek kampanya analizi için Google Ads → Kampanyalar tablosundan İndir → .csv dosyasını da yükleyebilirsiniz.`,
-              'info'
+              `Zaman serisi özeti (${res.days} gün) yüklendi ve Ana Sayfa’ya işlendi!`,
+              'success'
             );
           } else {
             window.NihatApp.toast(
-              `${res.count} kampanya yüklendi ve kalıcı bulut kasasına kaydedildi (${res.issueCount} tespit).`,
+              `${res.count} kampanya yüklendi ve buluta kaydedildi (${res.issueCount} tespit).`,
               'success'
             );
           }
+          window.NihatApp.navigate('dashboard');
         } catch (err) {
           window.NihatApp.toast((err && err.message) || 'CSV dosyası okunamadı.', 'error');
         } finally {

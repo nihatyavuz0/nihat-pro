@@ -1874,3 +1874,58 @@ tbody tr:hover { background: var(--surface-hover); }
   color: var(--text);
   resize: vertical;
 }
+
+.gads-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.gads-kpi-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gads-kpi-val {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.gads-chart-wrap {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.gads-bar-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 155px;
+}
+
+.gads-bar-rect {
+  fill: var(--primary);
+  opacity: 0.9;
+}
+
+.gads-bar-val {
+  fill: var(--text);
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+}
+
+.gads-bar-lbl {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-family: var(--font-sans);
+}
