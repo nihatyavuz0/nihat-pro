@@ -611,8 +611,150 @@ window.NihatCsvImporter = (function () {
     };
   }
 
+  function fmtMoney(val, curr) {
+    const n = Number(val) || 0;
+    return `${curr || '₺'}${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  function fmtInt(val) {
+    return Math.round(Number(val) || 0).toLocaleString('tr-TR');
+  }
+
+  function renderReportWidget(report, opts = {}) {
+    if (!report || typeof report !== 'object' || !report.totals) return '';
+    const esc = window.NihatApp.esc;
+    const t = report.totals;
+    const curr = report.currency || '₺';
+    const isTs = report.mode === 'timeseries';
+    const series = Array.isArray(report.series) ? report.series : [];
+
+    // Build only relevant KPI stat tiles so zero/missing columns don't clutter the card
+    const kpis = [];
+    if (isTs && t.days > 0) kpis.push({ label: 'Dönem', value: `${t.days} Gün`, sub: report.dateRange || 'Zaman serisi' });
+    if (!isTs && t.campaigns > 0) kpis.push({ label: 'Kampanya Sayısı', value: fmtInt(t.campaigns), sub: report.dateRange || 'Aktif / Duraklatılmış' });
+    if (t.convValue > 0) kpis.push({ label: 'Dönüşüm Değeri', value: fmtMoney(t.convValue, curr), sub: isTs ? `Günlük ort: ${fmtMoney(t.convValue / Math.max(1, t.days), curr)}` : 'Toplam gelir', tone: 'emerald' });
+    if (t.clicks > 0) kpis.push({ label: 'Tıklamalar', value: fmtInt(t.clicks), sub: t.ctr > 0 ? `Ort. TO: %${t.ctr.toFixed(2)}` : 'Toplam tıklama' });
+    if (t.impressions > 0) kpis.push({ label: 'Gösterimler', value: fmtInt(t.impressions), sub: 'Toplam görünürlük' });
+    if (t.cost > 0) kpis.push({ label: 'Toplam Maliyet', value: fmtMoney(t.cost, curr), sub: t.avgCpc > 0 ? `Ort. TBM: ${fmtMoney(t.avgCpc, curr)}` : 'Harcama' });
+    if (t.conversions > 0) kpis.push({ label: 'Dönüşümler', value: t.conversions.toLocaleString('tr-TR', { maximumFractionDigits: 1 }), sub: t.roas > 0 ? `ROAS: ${t.roas}x` : 'Toplam dönüşüm', tone: 'emerald' });
+
+    if (kpis.length === 0) {
+      kpis.push({ label: 'Kayıt', value: fmtInt(series.length || t.days || t.campaigns), sub: report.fileName || 'CSV Raporu' });
+    }
+
+    // Pure SVG bar chart (strict CSP: zero inline styles!)
+    const maxVal = Math.max(1, ...series.map(p => Number(p.value) || 0));
+    const chartPoints = series.slice(0, 14);
+    const useMoneyForChart = series.some(p => Number(p.convValue) > 0) || (t.clicks === 0 && t.cost > 0);
+    const barSlotW = chartPoints.length > 0 ? Math.floor(640 / chartPoints.length) : 60;
+    const barW = Math.max(12, Math.min(44, barSlotW - 10));
+
+    const chartSvg = chartPoints.length > 0 ? `
+      <div class="gads-chart-wrap mt-12">
+        <div class="row-between mb-6">
+          <span class="uppercase-label">${isTs ? 'Günlük Performans Grafiği' : 'Kampanya Performans Dağılımı'}</span>
+          <span class="fs-11-5 text-muted">${useMoneyForChart ? `Birim: ${esc(curr)}` : 'Birim: Tıklama / Değer'}</span>
+        </div>
+        <svg class="gads-bar-svg" viewBox="0 0 640 135" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Google Ads İstatistik Grafiği">
+          ${chartPoints.map((pt, i) => {
+            const v = Number(pt.value) || 0;
+            const h = Math.max(4, Math.round((v / maxVal) * 86));
+            const x = Math.round(i * barSlotW + (barSlotW - barW) / 2);
+            const y = 98 - h;
+            const shortLbl = String(pt.label || '').replace(/\s+20\d\d.*/, '').slice(0, 10);
+            const valLbl = useMoneyForChart ? `${curr}${Math.round(v)}` : String(Math.round(v));
+            return `
+              <g>
+                <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" class="gads-bar-rect"></rect>
+                <text x="${x + Math.round(barW / 2)}" y="${Math.max(11, y - 4)}" text-anchor="middle" class="gads-bar-val">${esc(valLbl)}</text>
+                <text x="${x + Math.round(barW / 2)}" y="118" text-anchor="middle" class="gads-bar-lbl">${esc(shortLbl)}</text>
+              </g>
+            `;
+          }).join('')}
+        </svg>
+      </div>
+    ` : '';
+
+    const tableRows = series.slice(0, 12).map(pt => `
+      <tr>
+        <td><strong>${esc(pt.label)}</strong></td>
+        ${t.convValue > 0 ? `<td class="mono text-emerald fw-600">${esc(fmtMoney(pt.convValue, curr))}</td>` : ''}
+        ${t.clicks > 0 ? `<td class="mono">${esc(fmtInt(pt.clicks))}</td>` : ''}
+        ${t.impressions > 0 ? `<td class="mono">${esc(fmtInt(pt.impressions))}</td>` : ''}
+        ${t.cost > 0 ? `<td class="mono">${esc(fmtMoney(pt.cost, curr))}</td>` : ''}
+        ${t.conversions > 0 ? `<td class="mono">${esc(Number(pt.conversions || 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 }))}</td>` : ''}
+      </tr>
+    `).join('');
+
+    const showGoCampaigns = opts.showGoCampaigns !== false;
+    const inputId = esc(opts.csvInputId || 'report-widget-csv-input');
+
+    return `
+      <section class="card stack-sm" data-gads-report-card="1">
+        <div class="row-between">
+          <div>
+            <div class="row gap-6 mb-4">
+              <span class="badge badge-success">✓ Google Ads CSV Raporu Yüklü</span>
+              <span class="badge badge-info">${isTs ? 'Zaman Serisi Özeti' : 'Kampanya Raporu'}</span>
+            </div>
+            <h3 class="card-title">Google Ads İstatistikleri &amp; Rapor Özeti</h3>
+            <p class="card-subtitle">
+              Dosya: <strong>${esc(report.fileName || 'rapor.csv')}</strong>
+              ${report.dateRange ? ` · Dönem: <strong>${esc(report.dateRange)}</strong>` : ''}
+              ${report.importedAt ? ` · Son yükleme: ${esc(new Date(report.importedAt).toLocaleString('tr-TR'))}` : ''}
+            </p>
+          </div>
+          <div class="row gap-8">
+            <label class="btn btn-primary btn-sm cursor-pointer">
+              Yeni CSV Yükle
+              <input type="file" id="${inputId}" accept=".csv,.tsv,.txt,text/csv" class="hidden" />
+            </label>
+            ${showGoCampaigns ? `<button type="button" class="btn btn-secondary btn-sm" data-goto="campaigns">Kampanyaları Gör →</button>` : ''}
+          </div>
+        </div>
+
+        <div class="gads-kpi-grid mt-6">
+          ${kpis.map(k => `
+            <div class="gads-kpi-box">
+              <div class="fs-11-5 text-muted fw-600">${esc(k.label)}</div>
+              <div class="gads-kpi-val ${k.tone === 'emerald' ? 'text-emerald' : ''}">${esc(k.value)}</div>
+              <div class="fs-11 text-sec">${esc(k.sub)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${chartSvg}
+
+        ${tableRows ? `
+          <div class="table-wrap mt-8">
+            <table>
+              <thead>
+                <tr>
+                  <th>${isTs ? 'Tarih' : 'Kampanya'}</th>
+                  ${t.convValue > 0 ? '<th>Dönüşüm Değeri</th>' : ''}
+                  ${t.clicks > 0 ? '<th>Tıklama</th>' : ''}
+                  ${t.impressions > 0 ? '<th>Gösterim</th>' : ''}
+                  ${t.cost > 0 ? '<th>Maliyet</th>' : ''}
+                  ${t.conversions > 0 ? '<th>Dönüşüm</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>
+        ` : ''}
+
+        ${isTs ? `
+          <div class="fs-12 text-muted mt-4">
+            İpucu: Bu dosya Google Ads genel grafik özetidir. Tek tek kampanya tıklamalarını, TO/TBM ve başlık hatalarını görmek için Google Ads → <strong>Kampanyalar</strong> tablosunun sağ üstünden <strong>İndir → .csv</strong> alıp yukarıdan yükleyin.
+          </div>
+        ` : ''}
+      </section>
+    `;
+  }
+
   return {
     parseGoogleAdsCsvText,
-    importGoogleAdsCsvFile
+    importGoogleAdsCsvFile,
+    renderReportWidget
   };
 })();
